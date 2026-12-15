@@ -1,0 +1,12 @@
+[package]
+name = "boat-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "An independent Rust CLI for Boat sandboxes"
+license = "MIT"
+repository = "https://github.com/caelurium/boat-cli-rs"
+
+[[bin]]
+name = "boatr"
+path = "src/main.rs"

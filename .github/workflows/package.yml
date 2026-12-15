@@ -1,0 +1,69 @@
+name: Package
+
+on:
+  pull_request:
+    paths: [".github/workflows/package.yml", ".github/workflows/release.yml"]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            platform: darwin_arm64
+          - runner: macos-15-intel
+            platform: darwin_amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux_arm64
+          - runner: ubuntu-24.04
+            platform: linux_amd64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.95.0"
+      - name: Package and smoke test
+        env:
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cargo build --release --locked --bin boatr
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="boat-cli").version')
+          [[ -z "$TAG" || "$TAG" == "v$version" ]]
+          archive="boatr_${version}_${PLATFORM}.tar.gz"
+          tar -czf "$archive" -C target/release boatr
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          [[ "$("$RUNNER_TEMP/boatr" --version)" == "boatr $version" ]]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatr-${{ matrix.platform }}
+          path: boatr_*.tar.gz
+          if-no-files-found: error
+
+  upload:
+    needs: build
+    if: inputs.tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: boatr-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" boatr_*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
