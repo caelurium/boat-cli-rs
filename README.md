@@ -42,6 +42,26 @@ five seconds and disconnects after three unanswered probes. Adjust these with
 `BOATR_ALIVE_COUNT`. To disconnect immediately in an interactive session,
 press Enter, then type `~.`.
 
+## Files
+
+Use `boatr files` to work with sandbox files without an SSH session.
+Relative sandbox paths start at `/home/user`.
+
+```sh
+boatr files ls ID --json
+boatr files mkdir ID build
+boatr files put ID ./archive.tar build/archive.tar
+boatr files mv ID build/archive.tar build/result.tar
+boatr files get ID build/result.tar ./result.tar
+boatr files get ID notes.txt - | head
+boatr files rm ID build/result.tar
+```
+
+Uploads replace the remote file. Downloads default to the remote filename
+in the current directory and replace it only after the transfer completes.
+Use `-` for raw stdout instead of a local path. `mv` requires `--overwrite`
+to replace an existing destination. `rm -r` removes a directory and its contents.
+
 ## Sandbox lifecycle
 
 ```sh
