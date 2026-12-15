@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "50472015751f07b5c8a327721108b65c0879a27e",
+  "packages": {
+    ".": {
+      "release-type": "rust",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "initial-version": "0.1.0",
+      "pull-request-header": "## Description\n\nRelease the next version of boatr.\n\n## Changes in this pull request"
+    }
+  }
+}

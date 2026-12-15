@@ -1,3 +1,3 @@
 fn main() {
-    println!("boat-rs {}", env!("CARGO_PKG_VERSION"));
+    println!("boatr {}", env!("CARGO_PKG_VERSION"));
 }

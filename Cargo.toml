@@ -8,5 +8,5 @@ license = "MIT"
 repository = "https://github.com/caelurium/boat-cli-rs"
 
 [[bin]]
-name = "boat-rs"
+name = "boatr"
 path = "src/main.rs"
