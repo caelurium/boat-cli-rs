@@ -79,7 +79,7 @@ pub fn select(id: Option<String>, clear: bool, json: bool) -> Result<()> {
 
 // Only sandbox positionals resolve aliases. An argument named "current" in
 // command text, environment names or file paths must stay literal.
-pub fn parse() -> Cli {
+fn configured() -> clap::Command {
     let mut command = Cli::command();
     for sub in command.get_subcommands_mut() {
         match sub.get_name() {
@@ -100,7 +100,16 @@ pub fn parse() -> Cli {
             _ => {}
         }
     }
-    let mut matches = command.get_matches();
+    command
+}
+
+#[test]
+fn validate_all_subcommands() {
+    configured().debug_assert();
+}
+
+pub fn parse() -> Cli {
+    let mut matches = configured().get_matches();
     Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|err| err.exit())
 }
 

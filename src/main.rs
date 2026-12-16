@@ -71,7 +71,11 @@ enum Command {
     /// Revoke and remove the saved Boat OAuth session.
     Logout,
     /// Show the active authentication method and granted OAuth scopes.
-    Status,
+    Status {
+        /// Exit unsuccessfully if no local credential is configured.
+        #[arg(long)]
+        check: bool,
+    },
     /// Create scoped API keys and manage their lifecycle.
     #[command(subcommand)]
     ApiKey(api_keys::Action),
@@ -425,8 +429,11 @@ async fn main() -> Result<ExitCode> {
             auth::logout(cli.json).await?;
             return Ok(ExitCode::SUCCESS);
         }
-        Command::Status => {
-            auth::status(cli.json)?;
+        Command::Status { check } => {
+            let signed_in = auth::status(cli.json)?;
+            if check && !signed_in {
+                return Ok(ExitCode::FAILURE);
+            }
             return Ok(ExitCode::SUCCESS);
         }
         _ => {}
@@ -730,7 +737,7 @@ async fn main() -> Result<ExitCode> {
         Command::Use { .. }
         | Command::Login { .. }
         | Command::Logout
-        | Command::Status
+        | Command::Status { .. }
         | Command::Completions { .. } => {
             unreachable!()
         }

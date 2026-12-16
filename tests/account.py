@@ -200,6 +200,8 @@ class AccountTests:
         self.assertEqual(self.api.requests[-1][2], dict(value="never-display"))
         self.assertNotIn("never-display", result.stdout + result.stderr)
         self.assertNotIn("never-display", self.cli("ai", "profiles", "--json").stdout)
+        self.assertEqual(json.loads(self.cli("ai", "profiles", "--org-only", "--json").stdout), [])
+        self.assertEqual(self.cli("ai", "profile", "access", "main", "--everyone", "--only", "a").returncode, 2)
         result = self.cli("ai", "switch", "provider", "account1", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads(result.stdout)[0]["active"])

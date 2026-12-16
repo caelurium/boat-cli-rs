@@ -103,7 +103,7 @@ pub async fn logout(json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn status(json: bool) -> Result<()> {
+pub fn status(json: bool) -> Result<bool> {
     let (method, scopes) = if api_key()?.is_some() {
         ("api_key", None)
     } else if let Some(session) = Store::lock()?.load()? {
@@ -119,7 +119,7 @@ pub fn status(json: bool) -> Result<()> {
             println!("Granted scopes: {}", scopes.join(", "));
         }
     }
-    Ok(())
+    Ok(method != "none")
 }
 
 // SDK 0.7 exposes generic GET/POST only. Use the same validated credentials
@@ -362,7 +362,7 @@ pub async fn config<'a>(
         Command::Use { .. }
         | Command::Login { .. }
         | Command::Logout
-        | Command::Status
+        | Command::Status { .. }
         | Command::Completions { .. } => {
             unreachable!()
         }
