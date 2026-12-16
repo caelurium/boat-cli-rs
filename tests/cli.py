@@ -277,6 +277,20 @@ class CLI(unittest.TestCase):
                               input=input, stdin=subprocess.DEVNULL if input is None else None,
                               capture_output=True, text=True)
 
+    def test_context(self):
+        self.assertEqual(self.cli("use", "demo").stdout.strip(), "demo")
+        self.assertEqual(self.cli("ps").returncode, 0)
+        self.assertEqual(self.cli("exec", "current", "self").returncode, 42)
+        self.assertEqual(self.api.body["command"], "self")
+        self.env["BOATR_CURRENT"] = "other"
+        self.env["BOAT_SANDBOX_ID"] = "demo"
+        self.assertEqual(self.cli("current").stdout.strip(), "other")
+        self.assertEqual(self.cli("ps", "self").returncode, 0)
+        self.assertEqual(self.cli("delete", "--yes").returncode, 2)
+        self.cli("use", "--clear")
+        del self.env["BOATR_CURRENT"], self.env["BOAT_SANDBOX_ID"]
+        self.assertIn("boatr use", self.cli("ps").stderr)
+
     def test_host(self):
         result = self.cli("host", "demo", "3000", "--localhost", "--title", "My app")
         self.assertEqual(result.stdout.strip(), "https://demo.example/?_token=private", result.stderr)

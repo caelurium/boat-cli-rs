@@ -32,6 +32,16 @@ boatr forward ID --remote 3000
 `exec` returns the remote exit code. Pass a single string for shell syntax
 or separate arguments to preserve spaces and special characters.
 
+## Sandbox context
+
+`boatr use ID` saves a default sandbox across shells. `boatr current` shows
+the effective ID and `boatr use --clear` removes the saved choice. Set
+`BOATR_CURRENT` for a shell-only override. Inside a sandbox, `self` uses
+`BOAT_SANDBOX_ID`, also the fallback when no selection exists.
+
+Use `boatr ssh`, `boatr info` or `boatr ps` without an ID, or pass `current`
+explicitly, e.g. `boatr exec current pwd`. Deletion requires an explicit target.
+
 ## Commands and processes
 
 ```sh

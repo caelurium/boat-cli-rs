@@ -172,7 +172,11 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         Command::Files(_) => "file.write",
         Command::Snapshots(_) => "snapshot.read",
         Command::Snapshot(snapshot) => snapshot.scope(),
-        Command::Login { .. } | Command::Logout | Command::Status | Command::Completions { .. } => {
+        Command::Use { .. }
+        | Command::Login { .. }
+        | Command::Logout
+        | Command::Status
+        | Command::Completions { .. } => {
             unreachable!()
         }
     };

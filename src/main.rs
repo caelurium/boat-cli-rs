@@ -1,5 +1,6 @@
 mod access;
 mod auth;
+mod context;
 mod environments;
 mod files;
 mod lifecycle;
@@ -57,6 +58,14 @@ enum Command {
     Logout,
     /// Show the active authentication method and granted OAuth scopes.
     Status,
+    /// Set the default sandbox, show it with no ID, or forget it with --clear.
+    #[command(visible_alias = "current")]
+    Use {
+        #[arg(conflicts_with = "clear")]
+        id: Option<String>,
+        #[arg(long)]
+        clear: bool,
+    },
     /// Manage versioned sandbox environments.
     #[command(subcommand)]
     Env(environments::Env),
@@ -266,8 +275,12 @@ fn show(s: &Sandbox, json: bool) {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    let cli = context::parse();
     match cli.command {
+        Command::Use { id, clear } => {
+            context::select(id, clear, cli.json)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Command::Completions { shell } => {
             generate(shell, &mut Cli::command(), "boatr", &mut io::stdout());
             return Ok(ExitCode::SUCCESS);
@@ -449,7 +462,11 @@ async fn main() -> Result<ExitCode> {
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Snapshots(list) => list.run(&client, cli.json).await?,
         Command::Snapshot(snapshot) => snapshot.run(&client, cli.json).await?,
-        Command::Login { .. } | Command::Logout | Command::Status | Command::Completions { .. } => {
+        Command::Use { .. }
+        | Command::Login { .. }
+        | Command::Logout
+        | Command::Status
+        | Command::Completions { .. } => {
             unreachable!()
         }
     }
