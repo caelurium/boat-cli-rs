@@ -24,6 +24,8 @@ const SCOPES: &[&str] = &[
     "sandbox.fork",
     "sandbox.delete",
     "ssh",
+    "host",
+    "desktop",
     "exec",
     "file.read",
     "file.write",
@@ -160,6 +162,8 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         Command::Fork { .. } => "sandbox.fork",
         Command::Delete { .. } => "sandbox.delete",
         Command::Exec(_) | Command::Ps { .. } | Command::History(_) => "exec",
+        Command::Host(_) => "host",
+        Command::Desktop(_) | Command::Browser(_) => "desktop",
         Command::Ssh { .. }
         | Command::Scp { .. }
         | Command::Forward { .. }

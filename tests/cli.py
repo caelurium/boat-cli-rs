@@ -35,7 +35,21 @@ class Boat(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/sandboxes/demo/sshkey":
+        if self.path == "/sandboxes/demo/host":
+            public = self.server.body["public"]
+            self.respond(type="host", isProtected=not public,
+                         url="https://demo.example/" + ("" if public else "?_token=private"))
+        elif self.path == "/sandboxes/demo/desktop?theme=dark":
+            self.respond(type="desktop", desktopUrl="https://demo.example/view#token=dark")
+        elif self.path == "/sandboxes/demo/desktop?vnc=1":
+            self.server.polls = getattr(self.server, "polls", 0) + 1
+            if self.server.polls == 1:
+                self.respond(type="desktop", provisioning=True)
+            else:
+                self.respond(type="desktop", desktopUrl="https://demo.example/vnc", mode="vnc")
+        elif self.path == "/sandboxes/demo/browser":
+            self.respond(type="browser", **self.server.session)
+        elif self.path == "/sandboxes/demo/sshkey":
             self.respond(type="sshKey", sshUser="user", hostKey=self.server.host_key,
                          sshEndpoint=self.server.endpoint)
         elif self.path == "/environments/env1/repos?org=team":
@@ -262,6 +276,40 @@ class CLI(unittest.TestCase):
         return subprocess.run(["target/debug/boatr", *args], env=self.env, timeout=timeout,
                               input=input, stdin=subprocess.DEVNULL if input is None else None,
                               capture_output=True, text=True)
+
+    def test_host(self):
+        result = self.cli("host", "demo", "3000", "--localhost", "--title", "My app")
+        self.assertEqual(result.stdout.strip(), "https://demo.example/?_token=private", result.stderr)
+        self.assertEqual(self.api.body, dict(port=3000, public=False, localhost=True, title="My app"))
+        result = self.cli("host", "demo", "8080", "--public", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, dict(port=8080, public=True))
+        self.assertFalse(json.loads(result.stdout)["isProtected"])
+        for args in [["0"], ["65536"], ["80", "--private", "--public"]]:
+            self.assertEqual(self.cli("host", "demo", *args).returncode, 2)
+
+    def test_desktop(self):
+        result = self.cli("desktop", "demo", "--theme", "dark")
+        self.assertEqual(result.stdout.strip(), "https://demo.example/view#token=dark", result.stderr)
+        result = self.cli("desktop", "demo", "--vnc", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["desktopUrl"], "https://demo.example/vnc")
+        self.assertEqual(self.api.polls, 2)
+        self.assertEqual(self.api.body, {})
+
+    def test_browser(self):
+        self.api.session = dict(browserUrl="https://demo.example/chrome#token=abc")
+        result = self.cli("browser", "demo", "--profile", "/data/chrome", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), self.api.session)
+        self.assertEqual(self.api.body, dict(chromeProfileDir="/data/chrome"))
+        self.assertEqual(self.cli("browser", "demo", "--profile", "relative").returncode, 2)
+        for session in [dict(desktopUrl="https://demo.example/#secret"), dict(browserUrl="file:///secret")]:
+            self.api.session = session
+            result = self.cli("browser", "demo")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("secret", result.stderr)
 
     def test_env_redaction(self):
         for flags in ([], ["--json"]):
