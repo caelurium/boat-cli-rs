@@ -346,6 +346,11 @@ upgrade every sandbox using that environment.
 
 ## Organizations
 
+`org transfer MEMBER` transfers ownership and makes you a member.
+`org migrate --yes` moves personal sandboxes into the organization and
+ends your personal plan. `org delete --yes` deletes an organization with
+no other members. Use `--org ID` to explicitly select the target.
+
 ```sh
 boatr org list
 boatr org status

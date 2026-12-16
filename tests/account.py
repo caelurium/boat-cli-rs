@@ -18,6 +18,26 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_org_admin(self):
+        self.fixture({
+            ("GET", "/orgs"): dict(type="orgs", activeWalletChosen=True, orgs=[
+                dict(id="team_1", name="acme", active=True, type="org", role="owner", memberCount=3)]),
+            ("GET", "/teams/team_1"): dict(members=[dict(id="a", name="Alex"), dict(id="b", name="Alex")]),
+            ("POST", "/teams/team_1/transfer"): dict(success=True),
+            ("POST", "/billing/move-to-org"): dict(success=True),
+            ("DELETE", "/teams/team_1"): dict(success=True),
+        })
+        for cmd in ("delete", "migrate"):
+            self.assertEqual(self.cli("org", cmd).returncode, 2)
+        self.assertIn("ambiguous", self.cli("org", "transfer", "Alex").stderr)
+        self.assertTrue(all(method == "GET" for method, _, _ in self.api.requests))
+        self.assertEqual(self.cli("org", "transfer", "a").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], dict(memberId="a"))
+        self.assertEqual(self.cli("org", "migrate", "--yes").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], dict(teamId="team_1"))
+        self.assertEqual(self.cli("org", "delete", "--yes").returncode, 0)
+        self.assertEqual(self.api.requests[-1][0], "DELETE")
+
     def test_label_delete(self):
         self.fixture({
             ("GET", "/sandboxes?limit=200&label=type%3Dci"): dict(type="list", sandboxes=[

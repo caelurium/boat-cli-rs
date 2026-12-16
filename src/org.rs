@@ -22,6 +22,18 @@ pub enum Org {
     Members,
     /// Invite a member by email.
     Invite { email: String },
+    /// Transfer ownership to another member. You become a member.
+    Transfer { member: String },
+    /// Move personal sandboxes and billing into this organization, ending the personal plan.
+    Migrate {
+        #[arg(long, required = true)]
+        yes: bool,
+    },
+    /// Delete an organization you own with no other members.
+    Delete {
+        #[arg(long, required = true)]
+        yes: bool,
+    },
     /// Show or change the default for future sandboxes.
     DefaultVisibility {
         #[arg(value_parser=["shared","private"])]
@@ -59,23 +71,7 @@ async fn team(api: &Api<'_>, path: &[&str], body: Option<Value>) -> Result<Value
     } else {
         Method::GET
     };
-    let mut request = api.cli_request(method, path)?;
-    if let Some(data) = body {
-        request = request
-            .header("Content-Type", "application/json")
-            .body(data.to_string());
-    }
-    let response = request.send().await?.error_for_status()?;
-    ensure!(
-        response.status().is_success(),
-        "organization request refused"
-    );
-    let data: Value = serde_json::from_slice(&response.bytes().await?)?;
-    ensure!(
-        data["ok"] != false && data["success"] != false,
-        "organization request failed"
-    );
-    Ok(data)
+    crate::auth::send(api.cli_request(method, path)?, body).await
 }
 
 impl Org {
@@ -154,6 +150,42 @@ impl Org {
             "select a shared organization with --org"
         );
         match self {
+            Self::Transfer { member } => {
+                let data = team(api, &["teams", &id], None).await?;
+                let mut matches = data["members"]
+                    .as_array()
+                    .context("missing member list")?
+                    .iter()
+                    .filter(|row| {
+                        ["id", "login", "email", "name"]
+                            .iter()
+                            .any(|field| row[field] == member)
+                    });
+                let target = matches
+                    .next()
+                    .context("no matching member; run boatr org members")?;
+                ensure!(
+                    matches.next().is_none(),
+                    "ambiguous member; specify a member ID"
+                );
+                let member_id = target["id"].as_str().context("missing member ID")?;
+                team(
+                    api,
+                    &["teams", &id, "transfer"],
+                    Some(json!({"memberId":member_id})),
+                )
+                .await?;
+                show(json!({"org":id,"owner":member_id}), json);
+            }
+            Self::Delete { .. } => {
+                crate::auth::send(api.cli_request(Method::DELETE, &["teams", &id])?, None).await?;
+                show(json!({"deleted":id}), json);
+            }
+            Self::Migrate { .. } => {
+                let result =
+                    team(api, &["billing", "move-to-org"], Some(json!({"teamId":id}))).await?;
+                show(result, json);
+            }
             Self::Members => {
                 let data = team(api, &["teams", &id], None).await?;
                 show(
