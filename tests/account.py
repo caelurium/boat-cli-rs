@@ -60,18 +60,141 @@ class AccountTests:
         self.assertEqual(json.loads(self.cli("key", "public", "--json").stdout)["recipient"], "age1demo")
         self.assertEqual(self.cli("key", "remove-passkey", "p1").returncode, 0)
         self.assertEqual(self.cli("key", "forget", "--yes").returncode, 2)
-        self.assertIn("BOATR_KEY_HELPER", self.cli("key", "create").stderr)
-        helper = Path(self.env["HOME"]) / "helper"
-        helper.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 17\n')
-        helper.chmod(0o700)
-        self.env.update(BOATR_KEY_HELPER=str(helper), BOATR_CURRENT="demo")
-        result = self.cli("key", "send", "current", "--key-file", "my key")
-        self.assertEqual(result.returncode, 17)
-        self.assertEqual(result.stdout.splitlines(), ["--no-update", "--key-file", "my key", "--api-url",
-                                                      self.env["BOAT_API_URL"], "key", "send", "demo"])
-        self.assertEqual(self.cli("env", "push", "dev", "current").stdout.splitlines()[-3:], ["push", "dev", "demo"])
-        self.assertEqual(self.cli("ai", "push", "current").stdout.splitlines()[-3:], ["ai", "push", "demo"])
+        self.assertNotEqual(self.cli("key", "forget", "--yes", "--confirm", "me").returncode, 0)
         self.assertEqual(len(self.api.requests), 2)
+
+    def test_key_create_failure(self):
+        self.fixture({("GET", "/me"): dict(type="me", user=dict(id="user"))})
+        path = Path(self.env["HOME"]) / "private key"
+        result = self.cli("key", "create", "--out", path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("key use", result.stderr)
+        secret = path.read_text().strip()
+        self.assertTrue(secret.startswith("AGE-SECRET-KEY-"))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(secret, result.stderr + result.stdout + str(self.api.requests))
+        self.assertNotEqual(self.cli("key", "create", "--out", path).returncode, 0)
+        self.assertEqual(secret, path.read_text().strip())
+        self.assertIn("activation pending", self.cli("new", "-e", "TOKEN=sensitive").stderr)
+        self.assertNotIn("sensitive", str(self.api.requests))
+
+    def key_fixture(self):
+        # Public synthetic test vector from boat-sdk-rs v0.8.0 tests/fixtures/customer_key.json.
+        path = Path(self.env["HOME"]) / "identity"
+        path.write_text("AGE-SECRET-KEY-18PMTJLDC9TMWHDT308WT6E5R4LD6FF830CZL3WS6EG2844WE5QWSR0XMQ4")
+        path.chmod(0o600)
+        key = dict(publicKey="age1vgkektfv2z9zvqluq5cmjd4vt6xnhj3659j84r4xr05wg3efxpzsaakgyh", fingerprint="test")
+        status = dict(enabled=True, key=key)
+        self.fixture({
+            ("GET", "/me"): dict(type="me", user=dict(id="user")),
+            ("GET", "/account/key"): status,
+            ("GET", "/api/boat/account/key"): status,
+            ("GET", "/api/boat/account/key?for=create"): status,
+            ("GET", "/api/boat/environments?include=inboundAllow%2ChttpsAllow"): dict(environments=[]),
+            ("GET", "/api/box/boxes/demo/key-request"): dict(wraps=[]),
+            ("POST", "/api/boat/account/key/challenge"): dict(token="test", challenge=(
+                "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBMZnVYK3lGVVdwcTdLVUt4Y3BRRUZiUnF1bnA2d041MXBQ"
+                "Ynh2Zmp6VldnCnNlTVhBQXgvcGJkcHpQT0tJM3JNWWtsUTlYczU2UnN6UVBhcDVMK1M1KzQKLT4gTVh0fmtObC1n"
+                "cmVhc2UgUkctfiBBazBodTJFClJ0Um9ycW9nTXlJNFNZMVhNWHZwQnJDZU42MWhlOHVMTy9DZDVXekJ1dwotLS0g"
+                "cUxzbm5BWTlURGtwOFhaU1F4S3ZtZHcvVzZNalRaS2pUUEtMakpGZ21BcwqpRu4ib3+flx7OLtHi+NbuT2GvqR6I"
+                "K1O1+BDCgqYkL0kCYnoxGSm2zhOoMeoFb2DdOr1TEvPyveX94B6mhiE2")),
+            ("POST", "/api/boat/account/key"): dict(**status, removedSetupScripts=[
+                dict(environment="dev", repository="repo", version=1, script="private-script")]),
+        })
+        return path, key
+
+    def test_key_activation(self):
+        path, key = self.key_fixture()
+        result = self.cli("key", "use", path, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scripts = Path(json.loads(result.stdout)["scripts"])
+        self.assertEqual(scripts.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(scripts.read_text())[0]["contents"], "private-script")
+        self.assertNotIn("private-script", result.stdout + result.stderr)
+        self.assertNotIn(path.read_text(), result.stdout + result.stderr + str(self.api.requests))
+        self.env["BOATR_CURRENT"] = "demo"
+        self.assertEqual(json.loads(self.cli("key", "send", "current", "--json").stdout)["delivered"], 0)
+        key["fingerprint"] = "changed"
+        self.assertNotEqual(self.cli("key", "send", "demo").returncode, 0)
+        self.assertEqual(self.api.requests[-1][1], "/account/key")
+        self.assertEqual(self.cli("key", "pin").returncode, 0)
+        self.api.responses["GET", "/me"]["user"]["id"] = "other"
+        self.assertIn("no trusted key", self.cli("key", "send", "demo").stderr)
+
+    def test_sealed_provision(self):
+        path, _ = self.key_fixture()
+        self.assertEqual(self.cli("key", "pin", "--key-file", path).returncode, 0)
+        self.api.responses.update({
+            ("POST", "/api/boat/account/key/content-wraps?for=create"): {},
+            ("POST", "/sandboxes"): dict(type="sandbox.created", status="starting", sandbox=dict(
+                id="demo", name="demo", state="starting", desktopAvailable=False, snapshotAvailable=False)),
+        })
+        result = self.cli("new", "-e", "EXAMPLE=sensitive-variable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("sensitive-variable", str(self.api.requests))
+        self.assertIn("$sealedJson", self.api.requests[-2][2]["env"])
+        del self.api.responses["GET", "/api/box/boxes/demo/key-request"]
+        result = self.cli("new")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("key send", result.stderr)
+        self.assertIn("demo", result.stderr)
+        self.assertEqual(sum(route == "/sandboxes" for _, route, _ in self.api.requests), 2)
+
+    def test_key_rotation(self):
+        path, key = self.key_fixture()
+        self.assertEqual(self.cli("key", "pin", "--key-file", path).returncode, 0)
+        result = self.cli("key", "rotate")
+        self.assertIn("rotation incomplete", result.stderr)
+        replacement = path.with_suffix(".next.txt")
+        contents = replacement.read_text()
+        public = self.api.requests[-1][2]["publicKey"]
+        self.assertNotEqual(public, key["publicKey"])
+        key.update(publicKey=public, fingerprint="new")
+        self.api.responses.update({
+            ("GET", "/api/boat/account/key/rotation/wraps?limit=200"): dict(wraps=[]),
+            ("GET", "/api/boat/account/key/sandbox-owners"): dict(sandboxes=[]),
+            ("GET", "/api/boat/account/key/owned-ledger"): dict(entries=[]),
+        })
+        result = self.cli("key", "rotate", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(contents, replacement.read_text())
+        self.assertEqual(json.loads(result.stdout)["recipient"], public)
+        self.assertNotIn(contents.strip(), str(self.api.requests))
+        self.assertEqual(self.cli("key", "send", "demo").returncode, 0)
+
+    def test_untrusted_sandbox(self):
+        path, _ = self.key_fixture()
+        self.assertEqual(self.cli("key", "pin", "--key-file", path).returncode, 0)
+        self.env["OPENAI_API_KEY"] = "private-provider"
+        self.api.responses["GET", "/api/boat/sandboxes/demo/owner-identity"] = {}
+        self.api.responses["GET", "/api/boat/environments?include=inboundAllow%2ChttpsAllow"] = dict(
+            environments=[dict(name="work", envContents="TOKEN=private-env", secretFiles=[])])
+        for args in [("ai", "push"), ("env", "push", "work")]:
+            result = self.cli(*args, "demo")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.api.requests[-1][1], "/api/boat/sandboxes/demo/owner-identity")
+            self.assertNotIn("private-", result.stderr + result.stdout + str(self.api.requests))
+
+    def test_key_disable_and_recovery(self):
+        path, key = self.key_fixture()
+        self.assertEqual(self.cli("key", "pin", "--key-file", path).returncode, 0)
+        self.assertEqual(self.cli("key", "off").returncode, 2)
+        self.api.responses.update({
+            ("GET", "/api/boat/account/key/held-wraps?limit=200"): dict(wraps=[]),
+            ("GET", "/api/boat/account/key/sandbox-owners"): dict(sandboxes=[]),
+            ("DELETE", "/api/boat/account/key"): dict(enabled=True),
+        })
+        self.assertNotEqual(self.cli("key", "off", "--yes").returncode, 0)
+        self.assertEqual(self.cli("key", "send", "demo").returncode, 0)
+        self.api.responses["DELETE", "/api/boat/account/key"] = dict(enabled=False)
+        result = self.cli("key", "off", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no trusted key", self.cli("key", "send", "demo").stderr)
+        self.api.responses["GET", "/api/boat/account/key"] = dict(enabled=False, oldKeys=[dict(id="k1", **key)])
+        self.api.responses["GET", "/api/boat/account/key/held-wraps?keyId=k1&limit=200"] = dict(wraps=[])
+        args = ["key", "recover", "--old-key-file", path]
+        self.assertNotEqual(self.cli(*args).returncode, 0)
+        self.assertEqual(self.cli(*args, "--boat-managed").returncode, 0)
 
     def test_org_admin(self):
         self.fixture({

@@ -115,7 +115,7 @@ fn attachments(paths: Vec<PathBuf>) -> Result<Vec<Attachment>> {
 }
 
 impl Prompt {
-    pub async fn run(self, client: &Client, json: bool) -> Result<()> {
+    pub async fn run(self, client: &Client, sealed: bool, json: bool) -> Result<()> {
         let request = PromptRequest {
             prompt: text(self.prompt)?,
             provider: self.provider,
@@ -125,6 +125,46 @@ impl Prompt {
             new_conversation: self.new.then_some(true),
             conversation_id: self.resume,
         };
+        if sealed {
+            ensure!(
+                !self.fast && !self.ultrafast && self.attach.is_empty(),
+                "sealed prompts do not support attachments or speed overrides"
+            );
+            let receipt = client.prompt_owned(&self.id, &request).await?;
+            if json {
+                println!(
+                    "{}",
+                    json!({"type":"prompt.queued","promptId":receipt.prompt_id,"conversationId":receipt.conversation_id})
+                );
+            } else if self.detach {
+                println!("{}", receipt.prompt_id);
+            } else {
+                eprintln!(
+                    "Prompt: {}\nConversation: {}",
+                    receipt.prompt_id, receipt.conversation_id
+                );
+            }
+            if self.detach {
+                return Ok(());
+            }
+            let status = client
+                .prompt_status(&self.id, &receipt.prompt_id)
+                .await
+                .with_context(|| {
+                    format!(
+                        "prompt {} accepted; status unavailable, do not resend",
+                        receipt.prompt_id
+                    )
+                })?;
+            return events::follow_prompt(
+                client,
+                &self.id,
+                Some(receipt.conversation_id),
+                status.prompt_run,
+                json,
+            )
+            .await;
+        }
         let submission = Submission {
             request,
             speed: self.ultrafast.then_some("ultrafast"),
@@ -184,7 +224,25 @@ pub struct Target {
 }
 
 impl Target {
-    pub async fn steer(self, client: &Client, message: Vec<String>, json: bool) -> Result<()> {
+    pub async fn steer(
+        self,
+        client: &Client,
+        message: Vec<String>,
+        sealed: bool,
+        json: bool,
+    ) -> Result<()> {
+        if sealed {
+            let conversation = self.convo.context("sealed steering requires --convo")?;
+            client
+                .steer_owned(&self.id, &conversation, &text(message)?)
+                .await?;
+            if json {
+                println!("{}", json!({"conversationId":conversation,"steered":true}));
+            } else {
+                println!("{conversation}  steered");
+            }
+            return Ok(());
+        }
         let s = client
             .steer(&self.id, self.convo.as_deref(), &text(message)?)
             .await?;
@@ -200,7 +258,21 @@ impl Target {
         Ok(())
     }
 
-    pub async fn interrupt(self, client: &Client, json: bool) -> Result<()> {
+    pub async fn interrupt(self, client: &Client, sealed: bool, json: bool) -> Result<()> {
+        if sealed {
+            client
+                .interrupt_owned(&self.id, self.convo.as_deref())
+                .await?;
+            if json {
+                println!(
+                    "{}",
+                    json!({"conversationId":self.convo,"interrupted":true})
+                );
+            } else {
+                println!("{}  interrupted", self.id);
+            }
+            return Ok(());
+        }
         let s = client.interrupt(&self.id, self.convo.as_deref()).await?;
         if json {
             println!(

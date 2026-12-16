@@ -12,7 +12,7 @@ use std::io::{self, IsTerminal};
 
 #[derive(Subcommand)]
 pub enum Action {
-    /// Seal local provider keys to key-owned sandboxes via BOATR_KEY_HELPER.
+    /// Seal selected local provider credentials to key-owned sandboxes.
     Push {
         #[arg(required=true,value_parser=resolve)]
         sandboxes: Vec<String>,
@@ -348,7 +348,7 @@ impl Account {
 impl Action {
     pub fn scope(&self) -> &'static str {
         match self {
-            Self::Usage { sandbox: None, .. } => "account.read",
+            Self::Push { .. } | Self::Usage { sandbox: None, .. } => "account.read",
             Self::Usage { .. } => "sandbox.read",
             Self::SignIn { .. } => "exec",
             _ => "account.admin",

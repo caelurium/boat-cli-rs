@@ -9,7 +9,7 @@ use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum Env {
-    /// Seal environment contents to key-owned sandboxes via BOATR_KEY_HELPER.
+    /// Seal environment variables and files to key-owned sandboxes.
     Push {
         name: String,
         #[arg(value_parser=crate::context::resolve)]
@@ -133,7 +133,7 @@ impl Env {
 
     pub fn scope(&self) -> &'static str {
         match self {
-            Self::List | Self::Info { .. } => "environment.read",
+            Self::Push { .. } | Self::List | Self::Info { .. } => "environment.read",
             _ => "environment.write",
         }
     }

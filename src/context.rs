@@ -10,13 +10,17 @@ use serde_json::json;
 
 use crate::Cli;
 
-fn path() -> Result<PathBuf> {
+pub fn config_dir() -> Result<PathBuf> {
     let root = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
         .context("set HOME or XDG_CONFIG_HOME to store sandbox context")?;
-    Ok(root.join("boatr/current"))
+    Ok(root.join("boatr"))
+}
+
+fn path() -> Result<PathBuf> {
+    Ok(config_dir()?.join("current"))
 }
 
 fn local() -> Result<String> {

@@ -44,8 +44,8 @@ use serde_json::{Value, json};
     about = "Manage Boat sandboxes. Sign in with boatr login or set BOAT_API_KEY."
 )]
 struct Cli {
-    /// Local age identity for sealed key operations via BOATR_KEY_HELPER.
-    #[arg(long, global = true)]
+    /// Local age identity. Must match the pinned account key.
+    #[arg(long, global = true, env = "BOAT_KEY_FILE")]
     key_file: Option<std::path::PathBuf>,
     /// Boat API root, including /api/v1.
     #[arg(long, global = true, env = "BOAT_API_URL")]
@@ -79,7 +79,7 @@ enum Command {
     /// Create scoped API keys and manage their lifecycle.
     #[command(subcommand)]
     ApiKey(api_keys::Action),
-    /// Manage customer-held keys. Sealed operations require BOATR_KEY_HELPER.
+    /// Manage customer-held keys and sealed restore delivery.
     #[command(subcommand)]
     Key(keys::Key),
     /// Register and manage sandbox lifecycle webhooks.
@@ -405,9 +405,6 @@ fn show(s: &Sandbox, json: bool) {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode> {
     let cli = context::parse();
-    if let Some(result) = keys::sealed(&cli)? {
-        return Ok(result);
-    }
     match cli.command {
         Command::DataRetention(compliance::Retention::Enable { .. }) => {
             auth::enable_retention(cli.api_url.as_deref(), cli.org.as_deref(), cli.json).await?;
@@ -443,7 +440,10 @@ async fn main() -> Result<ExitCode> {
     if let Some(org) = &cli.org {
         config = config.with_organization(org)?;
     }
-    let client = Client::from_config(config)?;
+    let Some((client, sealed)) = keys::prepare(&cli, Client::from_config(config)?, &api).await?
+    else {
+        return Ok(ExitCode::SUCCESS);
+    };
     let status = |id: &str, state: &str| {
         if cli.json {
             println!("{}", json!({"id":id,"status":state}));
@@ -501,11 +501,11 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Limits { all } => lifecycle::limits(&client, all, cli.json).await?,
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
-        Command::New(new) => new.run(&client, cli.json).await?,
+        Command::New(new) => new.run(&client, sealed, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
         Command::Webhook(action) => action.run(&api, cli.json).await?,
         Command::App(action) => action.run(&api, cli.json).await?,
-        Command::Key(key) => key.run(&api, cli.json).await?,
+        Command::Key(_) => unreachable!(),
         Command::Ci(ci) => ci.run(&client, &api, cli.org.as_deref(), cli.json).await?,
         Command::Telemetry { action } => integrations::telemetry(action, &api, cli.json).await?,
         Command::Billing { action, all } => {
@@ -600,16 +600,24 @@ async fn main() -> Result<ExitCode> {
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
             };
-            let mut body = serde_json::to_value(request)?;
-            if keep_files {
-                body["keepFiles"] = json!(true);
-            }
-            if beta_resume_memory_snapshot {
-                body["memorySnapshot"] = json!(true);
-            }
-            let result: boat_sdk::sandbox::responses::SandboxActionResponse = client
-                .post_json(&["sandboxes", &id, "resume"], &body)
-                .await?;
+            let result = if !keep_files && !beta_resume_memory_snapshot {
+                keys::provisioned(client.resume_sandbox(&id, &request).await)?
+            } else {
+                anyhow::ensure!(
+                    !sealed,
+                    "sealed resume does not support --keep-files or --beta-resume-memory-snapshot"
+                );
+                let mut body = serde_json::to_value(request)?;
+                if keep_files {
+                    body["keepFiles"] = json!(true);
+                }
+                if beta_resume_memory_snapshot {
+                    body["memorySnapshot"] = json!(true);
+                }
+                client
+                    .post_json(&["sandboxes", &id, "resume"], &body)
+                    .await?
+            };
             if wait {
                 show(&run::ready(&client, &result.id, None).await?, cli.json);
             } else {
@@ -636,15 +644,22 @@ async fn main() -> Result<ExitCode> {
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
             };
-            let mut body = network.apply(request)?;
+            let mut body = network.apply(&request)?;
             if keep_files {
                 body["keepFiles"] = json!(true);
             }
             if no_snapshots {
                 body["snapshots"] = json!(false);
             }
-            let result: boat_sdk::sandbox::responses::SandboxActionResponse =
-                client.post_json(&["sandboxes", &id, "fork"], &body).await?;
+            let result = if !keep_files && !no_snapshots && body.get("network").is_none() {
+                keys::provisioned(client.fork_sandbox(&id, &request, None).await)?
+            } else {
+                anyhow::ensure!(
+                    !sealed,
+                    "sealed fork does not support network overrides, --keep-files or --no-snapshots"
+                );
+                client.post_json(&["sandboxes", &id, "fork"], &body).await?
+            };
             if wait {
                 show(&run::ready(&client, &result.id, None).await?, cli.json);
             } else {
@@ -669,17 +684,25 @@ async fn main() -> Result<ExitCode> {
             }
         }
         Command::Exec(exec) => return exec.run(&client, cli.json).await,
-        Command::Run(job) => return job.run(&client, cli.json).await,
+        Command::Run(job) => {
+            anyhow::ensure!(
+                !sealed,
+                "run requires command streaming, which is unavailable on sealed sandboxes"
+            );
+            return job.run(&client, cli.json).await;
+        }
         Command::Ps { id } => processes::ps(&client, &id, cli.json).await?,
         Command::History(history) => history.run(&client, cli.json).await?,
-        Command::Prompt(prompt) => prompt.run(&client, cli.json).await?,
+        Command::Prompt(prompt) => prompt.run(&client, sealed, cli.json).await?,
         Command::PromptStatus { id, prompt_id } => {
             agents::status(&client, &id, &prompt_id, cli.json).await?
         }
         Command::Conversations { id } => agents::conversations(&client, &id, cli.json).await?,
         Command::Events(events) => events.run(&client, cli.json).await?,
-        Command::Steer { target, message } => target.steer(&client, message, cli.json).await?,
-        Command::Interrupt(target) => target.interrupt(&client, cli.json).await?,
+        Command::Steer { target, message } => {
+            target.steer(&client, message, sealed, cli.json).await?
+        }
+        Command::Interrupt(target) => target.interrupt(&client, sealed, cli.json).await?,
         Command::Host(host) => host.run(&client, cli.json).await?,
         Command::Desktop(desktop) => desktop.run(&client, cli.json).await?,
         Command::Browser(browser) => browser.run(&client, cli.json).await?,
