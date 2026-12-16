@@ -160,6 +160,24 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## AI credentials
+
+```sh
+boatr ai profiles
+boatr ai profile new work
+boatr ai profile set-key work openai-api-key < provider-key.txt
+boatr ai accounts openai-api-key --profile work
+boatr ai proxy
+boatr ai usage ID --days 7
+boatr ai block ID
+boatr ai unblock ID
+```
+
+Use `ai profile --help` for defaults, custom APIs and organization access.
+Credential administration requires `BOAT_API_KEY` with `account.admin`.
+Omit the key value to read it from stdin. `ai sign-in antigravity ID`
+starts the sandbox's Google sign-in flow.
+
 ## API keys
 
 ```sh

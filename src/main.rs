@@ -1,5 +1,6 @@
 mod access;
 mod agents;
+mod ai;
 mod api_keys;
 mod auth;
 mod context;
@@ -65,6 +66,9 @@ enum Command {
     /// Create scoped API keys and manage their lifecycle.
     #[command(subcommand)]
     ApiKey(api_keys::Action),
+    /// Manage AI credentials, provider accounts, usage and the proxy.
+    #[command(subcommand)]
+    Ai(ai::Action),
     /// Set the default sandbox, show it with no ID, or forget it with --clear.
     #[command(visible_alias = "current")]
     Use {
@@ -389,6 +393,11 @@ async fn main() -> Result<ExitCode> {
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
         Command::ApiKey(action) => action.run(&client, cli.json).await?,
+        Command::Ai(action) => {
+            action
+                .run(&client, &api, cli.org.as_deref(), cli.json)
+                .await?
+        }
         Command::Org { action } => {
             action
                 .unwrap_or(org::Org::Status)
