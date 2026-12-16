@@ -71,6 +71,10 @@ class Boat(BaseHTTPRequestHandler):
             self.respond(type="sandbox.created", status="ready", sandbox=dict(
                 id="demo", name="demo", state=getattr(self.server, "state", "ready"),
                 desktopAvailable=False, snapshotAvailable=False))
+        elif self.path == "/saved-snapshots/dev/shares":
+            self.respond(shareCode="bsh_example", share=dict(id="shr_1"))
+        elif self.path in ["/sandboxes/demo/share", "/sandboxes/demo/unshare"]:
+            self.respond(message="updated", restartRequired=self.path.endswith("/share"))
         elif self.path == "/sandboxes/demo/recover":
             self.respond(type="sandbox.recovering", status="recovering", message="Restarting agent")
         elif self.path == "/sandboxes/demo/fork":
@@ -118,6 +122,9 @@ class Boat(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
+        if self.path == "/saved-snapshots/dev/shares/shr_1":
+            self.respond(share=dict(id="shr_1", status="revoked"))
+            return
         if self.path == "/sandboxes/demo":
             self.server.deleted = True
             self.respond(type="deleted", operation=dict(id="op", kind="sandbox", targetId="demo",
@@ -138,6 +145,9 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/saved-snapshots/dev/shares":
+            self.respond(shares=[dict(id="shr_1", codePrefix="bsh_ex", useCount=1, status="active")])
+            return
         if url.path == "/sandboxes/demo/network":
             self.respond(network=dict(status="enforced", **self.server.policy))
             return
@@ -563,6 +573,17 @@ class CLI(unittest.TestCase):
         result = self.cli("fork", "demo", "--label", "env=dev", "--label", "ref=a=b")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.api.body, {"labels": {"env": "dev", "ref": "a=b"}})
+
+    def test_sharing(self):
+        self.assertIn("Stop and resume", self.cli("share", "demo").stderr)
+        self.assertFalse(json.loads(self.cli("unshare", "demo", "--json").stdout)["restartRequired"])
+        code = self.cli("snapshot", "share", "dev")
+        self.assertEqual(code.stdout.strip(), "bsh_example", code.stderr)
+        listing = self.cli("snapshot", "shares", "dev")
+        self.assertIn("shr_1", listing.stdout)
+        self.assertNotIn("bsh_example", listing.stdout)
+        result = self.cli("snapshot", "unshare", "dev", "shr_1", "--json")
+        self.assertEqual(json.loads(result.stdout)["share"]["status"], "revoked")
 
     def test_snapshot_save_pending(self):
         result = self.cli("snapshot", "bx_demo", "dev", "--json")

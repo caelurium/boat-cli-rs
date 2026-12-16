@@ -109,6 +109,10 @@ enum Command {
     New(Box<provision::New>),
     /// Recover an unreachable sandbox, potentially from its last snapshot.
     Recover { id: String },
+    /// Share with the organization. Boat permanently removes personal logins.
+    Share { id: String },
+    /// Make an organization sandbox private again.
+    Unshare { id: String },
     /// Request a stop and snapshot.
     Stop {
         id: String,
@@ -355,6 +359,8 @@ async fn main() -> Result<ExitCode> {
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
+        Command::Share { id } => snapshots::visibility(&client, &id, true, cli.json).await?,
+        Command::Unshare { id } => snapshots::visibility(&client, &id, false, cli.json).await?,
         Command::Recover { id } => {
             let response: Value = client
                 .post_json(&["sandboxes", &id, "recover"], &json!({}))
@@ -486,7 +492,7 @@ async fn main() -> Result<ExitCode> {
         Command::Env(command) => command.run(&client, cli.org.as_deref(), cli.json).await?,
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Snapshots(list) => list.run(&client, cli.json).await?,
-        Command::Snapshot(snapshot) => snapshot.run(&client, cli.json).await?,
+        Command::Snapshot(snapshot) => snapshot.run(&client, &api, cli.json).await?,
         Command::Use { .. }
         | Command::Login { .. }
         | Command::Logout

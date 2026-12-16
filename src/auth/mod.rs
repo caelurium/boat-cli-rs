@@ -203,7 +203,9 @@ pub async fn config<'a>(
         Command::Rename { .. } | Command::Extend { .. } => "sandbox.update",
         Command::Limits { .. } => "account.read",
         Command::New(_) => "sandbox.create",
-        Command::Recover { .. } => "sandbox.update",
+        Command::Recover { .. } | Command::Share { .. } | Command::Unshare { .. } => {
+            "sandbox.update"
+        }
         Command::Network(action) => action.scope(),
         Command::Run(job) => {
             job.check_scopes(&session.scopes)?;
