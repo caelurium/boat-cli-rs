@@ -6,6 +6,7 @@ mod files;
 mod lifecycle;
 mod processes;
 mod push;
+mod run;
 mod snapshots;
 mod ssh;
 
@@ -141,6 +142,8 @@ enum Command {
     },
     /// Run a command via the Boat API or manage a detached command.
     Exec(processes::Exec),
+    /// Create a sandbox, run one command and delete the sandbox unless --keep is set.
+    Run(run::Run),
     /// Show live processes or the last stored sample of a stopped sandbox.
     Ps { id: String },
     /// List command history or read a command's stored output.
@@ -410,6 +413,7 @@ async fn main() -> Result<ExitCode> {
             }
         }
         Command::Exec(exec) => return exec.run(&client, cli.json).await,
+        Command::Run(job) => return job.run(&client, cli.json).await,
         Command::Ps { id } => processes::ps(&client, &id, cli.json).await?,
         Command::History(history) => history.run(&client, cli.json).await?,
         Command::Host(host) => host.run(&client, cli.json).await?,

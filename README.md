@@ -45,6 +45,17 @@ explicitly, e.g. `boatr exec current pwd`. Deletion requires an explicit target.
 ## Commands and processes
 
 ```sh
+boatr run --push . -- cargo test
+boatr run --from dev --timeout 120 --keep -- 'pwd && ls'
+```
+
+`run` creates a sandbox, waits for readiness, optionally uploads a directory
+and streams one command. It requests deletion even on failure or Ctrl-C
+during execution unless you pass `--keep`. It returns the remote exit code
+and reports list-price usage when available. The command timeout defaults
+to unlimited; `--ttl` sets the sandbox lifetime separately.
+
+```sh
 boatr exec ID --stream 'cargo test'
 job=$(boatr exec ID --detach 'npm run dev')
 boatr exec ID --status "$job"

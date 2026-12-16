@@ -66,6 +66,11 @@ class Boat(BaseHTTPRequestHandler):
             else:
                 self.respond(type="command", success=False, stdout="out", stderr="err",
                              exitCode=42, timedOut=False)
+        elif self.path == "/sandboxes":
+            self.server.creation = self.server.body
+            self.respond(type="sandbox.created", status="ready", sandbox=dict(
+                id="demo", name="demo", state=getattr(self.server, "state", "ready"),
+                desktopAvailable=False, snapshotAvailable=False))
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
         elif self.path == "/saved-snapshots":
@@ -106,6 +111,11 @@ class Boat(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
+        if self.path == "/sandboxes/demo":
+            self.server.deleted = True
+            self.respond(type="deleted", operation=dict(id="op", kind="sandbox", targetId="demo",
+                         status="queued", reason="user", attemptCount=1, requestedAt="now"))
+            return
         if self.path == "/sandboxes/demo/commands/7":
             self.respond(type="stopped", processId=7, running=False, signaled=True)
         elif self.path == "/saved-snapshots/dev":
@@ -385,6 +395,23 @@ class CLI(unittest.TestCase):
         self.assertNotIn("refresh-value", result.stderr)
         path.chmod(0o644)
         self.assertIn("private session", self.cli("status").stderr)
+
+    def test_run(self):
+        result = self.cli("run", "--from", "dev", "--", "job")
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(result.stdout, "onetwo")
+        self.assertTrue(self.api.deleted)
+        self.assertEqual(self.api.creation, {"from": "dev", "snapshots": False})
+        self.api.deleted = False
+        self.api.state = "error"
+        self.assertNotEqual(self.cli("run", "job").returncode, 0)
+        self.assertTrue(self.api.deleted)
+        self.api.deleted = False
+        self.api.state = "ready"
+        result = self.cli("run", "--keep", "--json", "job")
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertTrue(json.loads(result.stdout.splitlines()[-1])["kept"])
+        self.assertFalse(self.api.deleted)
 
     def test_exec(self):
         result = self.cli("exec", "demo", "printf", "%s", "two words")

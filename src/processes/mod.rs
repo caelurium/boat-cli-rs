@@ -50,6 +50,20 @@ pub struct Exec {
 }
 
 impl Exec {
+    pub fn job(id: String, command: Vec<String>, cwd: Option<String>, timeout: u32) -> Self {
+        Self {
+            id,
+            command,
+            cwd,
+            timeout: Some(timeout),
+            stream: true,
+            detach: false,
+            status: None,
+            kill: None,
+            attach: None,
+        }
+    }
+
     pub async fn run(self, client: &Client, json: bool) -> Result<ExitCode> {
         let id = &self.id;
         if let Some(process) = self.status {
