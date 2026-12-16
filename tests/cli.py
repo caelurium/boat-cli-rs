@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import paramiko
 
@@ -31,10 +32,33 @@ class Boat(BaseHTTPRequestHandler):
                          exitCode=42, timedOut=False)
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
+        elif self.path in ("/sandboxes/demo/files/upload-url", "/sandboxes/demo/files/download-url"):
+            method = "PUT" if self.path.endswith("/upload-url") else "GET"
+            self.respond(type="file.url", method=method, path=self.server.body["path"],
+                         expiresAt="2030-01-01T00:00:00Z",
+                         url=f"http://127.0.0.1:{self.server.server_port}/blob?secret=private-token")
+        elif self.path == "/sandboxes/demo/files/move":
+            self.respond(type="file.move", path=self.server.body["source"],
+                         destination=self.server.body["destination"])
         else:
             self.send_error(404)
 
+    def do_PUT(self):
+        if self.path != "/blob?secret=private-token" or "Authorization" in self.headers:
+            return self.send_error(403)
+        self.server.blob = self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(204)
+        self.end_headers()
+
     def do_GET(self):
+        if self.path == "/blob?secret=private-token":
+            if "Authorization" in self.headers:
+                return self.send_error(403)
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(self.server.blob)))
+            self.end_headers()
+            self.wfile.write(self.server.blob[:getattr(self.server, "cut", None)])
+            return
         page = {"/sandboxes": 1, "/sandboxes?cursor=next": 2}.get(self.path)
         if not page:
             return self.send_error(404)
@@ -97,6 +121,40 @@ class CLI(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["id"], "copy")
         self.assertEqual(self.api.body, {"ttlSeconds": None, "noEnv": True})
+
+    def test_file_round_trip(self):
+        path = Path(self.env["HOME"]) / "large.bin"
+        data = bytes(range(256)) * 24576  # Beyond the SDK inline limit of 5 MiB.
+        path.write_bytes(data)
+        result = self.cli("files", "put", "demo", path, "remote file", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["size"], len(data))
+        path.unlink()
+        result = self.cli("files", "get", "demo", "remote file", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_bytes(), data)
+
+    def test_interrupted_download(self):
+        path = Path(self.env["HOME"]) / "original"
+        path.write_bytes(b"keep me")
+        self.api.blob = b"replacement"
+        self.api.cut = 3
+        result = self.cli("files", "get", "demo", "remote", path)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("private-token", result.stderr)
+        self.assertEqual(path.read_bytes(), b"keep me")
+
+    def test_files_stdout(self):
+        self.api.blob = b"no trailing newline"
+        result = self.cli("files", "get", "demo", "remote", "-")
+        self.assertEqual(result.stdout, self.api.blob.decode(), result.stderr)
+
+    def test_move_requires_explicit_overwrite(self):
+        for flags in ([], ["--overwrite"]):
+            result = self.cli("files", "mv", "demo", "old", "new", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.api.body, {"source": "old", "destination": "new",
+                                             "overwrite": bool(flags)})
 
     def start_ssh(self, mismatch=False):
         listener = socket.create_server(("127.0.0.1", 0))

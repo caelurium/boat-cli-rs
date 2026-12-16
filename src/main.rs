@@ -1,3 +1,4 @@
+mod files;
 mod ssh;
 
 use std::{env, io, process::ExitCode};
@@ -120,6 +121,9 @@ enum Command {
         #[command(flatten)]
         connection: ssh::Connection,
     },
+    /// Manage files through the Boat API without SSH.
+    #[command(subcommand)]
+    Files(files::Files),
     /// Generate a shell completion script.
     Completions { shell: Shell },
 }
@@ -388,6 +392,7 @@ async fn main() -> Result<ExitCode> {
             ports.apply(&mut ssh);
             return ssh::replace(ssh);
         }
+        Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Completions { .. } => unreachable!(),
     }
     Ok(ExitCode::SUCCESS)
