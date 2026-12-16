@@ -80,6 +80,28 @@ For scripts and CI, set `BOAT_API_KEY` to a [Boat API key](https://docs.boat.dev
 It takes precedence over a saved login. Custom API URLs require an API key;
 saved OAuth credentials are used only with Boat's hosted API.
 
+## Hosted ports and interactive sessions
+
+```sh
+boatr host ID 3000 --localhost --title "Dev server"
+boatr host ID 8080 --public
+boatr desktop ID --theme dark
+boatr desktop ID --vnc --no-browser
+boatr browser ID --profile /data/chrome --open
+```
+
+`host` prints a private HTTPS URL by default. Use `--localhost` for a
+service bound to loopback, or `--public` to allow access without a token.
+`browser` prints a Chrome-only session URL. Both accept `--open`.
+
+`desktop` opens the URL automatically in an interactive terminal. Use
+`--no-browser`, redirect stdout, or pass `--json` to just get the URL.
+`--vnc` waits up to 90 seconds for a private noVNC session.
+
+Private links contain access tokens. Keep them out of shared logs.
+For existing OAuth sessions, run `boatr login` again to grant `host`
+for ports and `desktop` for desktop and browser sessions.
+
 ## SSH
 
 `ssh`, `scp` and `forward` use OpenSSH on macOS and Linux. On first use,

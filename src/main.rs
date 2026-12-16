@@ -1,3 +1,4 @@
+mod access;
 mod auth;
 mod environments;
 mod files;
@@ -135,6 +136,12 @@ enum Command {
     Ps { id: String },
     /// List command history or read a command's stored output.
     History(processes::History),
+    /// Publish a sandbox port on a private HTTPS URL by default.
+    Host(access::Host),
+    /// Open the sandbox desktop or print its session URL.
+    Desktop(access::Desktop),
+    /// Get a Chrome-only session URL for a running sandbox.
+    Browser(access::Browser),
     /// Open a shell or run a command with OpenSSH.
     Ssh {
         id: String,
@@ -392,6 +399,9 @@ async fn main() -> Result<ExitCode> {
         Command::Exec(exec) => return exec.run(&client, cli.json).await,
         Command::Ps { id } => processes::ps(&client, &id, cli.json).await?,
         Command::History(history) => history.run(&client, cli.json).await?,
+        Command::Host(host) => host.run(&client, cli.json).await?,
+        Command::Desktop(desktop) => desktop.run(&client, cli.json).await?,
+        Command::Browser(browser) => browser.run(&client, cli.json).await?,
         Command::Ssh {
             id,
             tty,

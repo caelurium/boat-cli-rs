@@ -1,7 +1,4 @@
-use std::{
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use reqwest::Url;
@@ -25,23 +22,8 @@ pub(super) async fn authorize(url: &Url, no_browser: bool) -> Result<String> {
         .context("missing OAuth state")?
         .1;
     eprintln!("Sign in to Boat in your browser:\n{url}");
-    if !no_browser {
-        let opener = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        if Command::new(opener)
-            .arg(url.as_str())
-            .env_remove("BOAT_API_KEY")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .is_err()
-        {
-            eprintln!("Open the link above to continue.");
-        }
+    if !no_browser && crate::access::open_browser(url).is_err() {
+        eprintln!("Open the link above to continue.");
     }
     timeout(Duration::from_secs(300), wait(&listener, &state))
         .await
