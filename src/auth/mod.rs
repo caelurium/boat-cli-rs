@@ -27,6 +27,7 @@ const SCOPES: &[&str] = &[
     "host",
     "desktop",
     "exec",
+    "agent.prompt",
     "file.read",
     "file.write",
     "snapshot.read",
@@ -162,6 +163,10 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         Command::Fork { .. } => "sandbox.fork",
         Command::Delete { .. } => "sandbox.delete",
         Command::Exec(_) | Command::Ps { .. } | Command::History(_) => "exec",
+        Command::Prompt(_) | Command::Steer { .. } | Command::Interrupt(_) => "agent.prompt",
+        Command::Events(_) | Command::Conversations { .. } | Command::PromptStatus { .. } => {
+            "sandbox.read"
+        }
         Command::Host(_) => "host",
         Command::Desktop(_) | Command::Browser(_) => "desktop",
         Command::Ssh { .. }
@@ -183,6 +188,12 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
             .any(|s| s == scope || (scope == "sandbox.delete" && s == "sandbox.delete-own")),
         "Boat login lacks {scope}; run boatr login and grant that permission"
     );
+    if matches!(command, Command::Prompt(prompt) if !prompt.detach) {
+        ensure!(
+            session.scopes.iter().any(|s| s == "sandbox.read"),
+            "Boat login lacks sandbox.read; run boatr login to follow replies or use --detach"
+        );
+    }
     Ok(Config::from_access_token(
         session.access_token.expose_secret(),
     )?)

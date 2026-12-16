@@ -34,8 +34,21 @@ class Boat(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"ok": True, **body}).encode())
 
     def do_POST(self):
+        if urlsplit(self.path).path == "/sandboxes/demo/interrupt":
+            self.server.query = parse_qs(urlsplit(self.path).query)
+            self.respond(type="sandbox.interrupted", id="demo", status="interrupted")
+            return
         self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/sandboxes/demo/host":
+        if self.path == "/sandboxes/demo/prompt":
+            self.server.prompts = getattr(self.server, "prompts", 0) + 1
+            self.server.run = dict(id="p1", promptId="p1", sandboxId="demo", status="queued",
+                                   done=False, conversationId="c1")
+            self.respond(type="prompt.queued", id="demo", promptId="p1", conversationId="c1",
+                         promptRun=self.server.run, status="queued", provider="codex")
+        elif self.path == "/sandboxes/demo/steer":
+            self.respond(type="steer", id="demo", conversationId="c1", promptId="p1",
+                         native=True, status="accepted")
+        elif self.path == "/sandboxes/demo/host":
             public = self.server.body["public"]
             self.respond(type="host", isProtected=not public,
                          url="https://demo.example/" + ("" if public else "?_token=private"))
@@ -121,6 +134,29 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/sandboxes/demo/prompts/p1":
+            self.server.run.update(status=getattr(self.server, "outcome", "finished"), done=True)
+            self.respond(type="prompt.status", id="demo", promptRun=self.server.run)
+            return
+        if url.path == "/sandboxes/demo/conversations":
+            self.respond(type="conversations", id="demo", conversations=[
+                dict(id="c1", prompts=3, current=True, running=True, lastHarness="codex")])
+            return
+        if url.path == "/sandboxes/demo/events":
+            self.server.query = query
+            if "cursor" not in query:
+                events = [dict(type="response", taskId="old", conversationId="c1", timestamp=1,
+                               id="a", data=dict(content="old answer"), extra="preserved")]
+                info = dict(limit=1, hasMore=True, nextCursor="next")
+            elif query["cursor"] == ["next"]:
+                done = getattr(self.server, "run", {}).get("done", False)
+                events = [dict(type="response", taskId="p1", conversationId="c1", timestamp=2,
+                               id="b", data=dict(content="hello" if done else "hel", is_streaming=not done))]
+                info = dict(limit=1, hasMore=False)
+            else:
+                return self.send_error(400)
+            self.respond(type="events.list", id="demo", events=events, pageInfo=info)
+            return
         if url.path == "/limits":
             self.respond(type="limits", planName="Team", activeSandboxes=2,
                          maxActiveSandboxes=2, billingStatus="active", canStart=False,
@@ -277,6 +313,52 @@ class CLI(unittest.TestCase):
                               input=input, stdin=subprocess.DEVNULL if input is None else None,
                               capture_output=True, text=True)
 
+    def test_prompt(self):
+        result = self.cli("prompt", "demo", "--provider", "codex", "--resume", "c1",
+                          "--model", "example", "--reasoning-effort", "high", "--fast", "do", "this")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "hello\n")
+        self.assertEqual(self.api.prompts, 1)
+        self.assertEqual(self.api.body, dict(prompt="do this", provider="codex", conversationId="c1",
+                                            model="example", reasoningEffort="high", fast=True))
+        self.assertEqual(self.api.query, dict(sort=["asc"], conversation=["c1"], type=["response"],
+                                             cursor=["next"]))
+
+    def test_prompt_failure(self):
+        self.api.outcome = "failed"
+        result = self.cli("prompt", "demo", "test", "--json")
+        self.assertNotEqual(result.returncode, 0)
+        frames = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual([f["type"] for f in frames], ["prompt.queued", "response", "response", "prompt.status"])
+        self.assertEqual(frames[-1]["status"], "failed")
+        self.assertEqual(self.api.prompts, 1)
+
+    def test_detached_prompt(self):
+        result = self.cli("prompt", "demo", "--new", "--detach", "-", input="one\ntwo")
+        self.assertEqual(result.stdout.strip(), "p1", result.stderr)
+        self.assertEqual(self.api.body, dict(prompt="one\ntwo", new=True))
+        self.assertFalse(self.api.run["done"])
+        result = self.cli("prompt-status", "demo", "p1", "--json")
+        self.assertTrue(json.loads(result.stdout)["done"])
+        self.assertEqual(self.cli("prompt", "demo", "--new", "--resume", "c1", "test").returncode, 2)
+        self.assertEqual(self.api.prompts, 1)
+
+    def test_agent_controls(self):
+        result = self.cli("convos", "demo", "--json")
+        self.assertEqual(json.loads(result.stdout)[0]["id"], "c1")
+        result = self.cli("events", "demo", "--convo", "c1", "--convo", "c2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual([event["id"] for event in events], ["a", "b"])
+        self.assertEqual(events[0]["extra"], "preserved")
+        self.assertEqual(self.api.query["conversation"], ["c1,c2"])
+        result = self.cli("steer", "demo", "--conversation", "c1", "also", "test")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, dict(conversation="c1", message="also test"))
+        result = self.cli("interrupt", "demo", "--convo", "c1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.query, dict(conversation=["c1"]))
+
     def test_host(self):
         result = self.cli("host", "demo", "3000", "--localhost", "--title", "My app")
         self.assertEqual(result.stdout.strip(), "https://demo.example/?_token=private", result.stderr)
@@ -367,6 +449,7 @@ class CLI(unittest.TestCase):
         result = self.cli("ssh", "demo")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("lacks ssh", result.stderr)
+        self.assertIn("lacks agent.prompt", self.cli("prompt", "demo", "test").stderr)
         self.assertNotIn("access-value", result.stderr)
         self.assertNotIn("refresh-value", result.stderr)
         path.chmod(0o644)

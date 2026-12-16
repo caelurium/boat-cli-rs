@@ -1,4 +1,5 @@
 mod access;
+mod agents;
 mod auth;
 mod environments;
 mod files;
@@ -136,6 +137,24 @@ enum Command {
     Ps { id: String },
     /// List command history or read a command's stored output.
     History(processes::History),
+    /// Send a task to a coding agent and follow its reply.
+    Prompt(agents::Prompt),
+    /// Check a submitted prompt without starting another turn.
+    PromptStatus { id: String, prompt_id: String },
+    /// List agent conversations, most recently active first.
+    #[command(visible_alias = "convos")]
+    Conversations { id: String },
+    /// Read agent history or follow new events.
+    Events(agents::Events),
+    /// Send a follow-up instruction to a running agent.
+    Steer {
+        #[command(flatten)]
+        target: agents::Target,
+        #[arg(required = true)]
+        message: Vec<String>,
+    },
+    /// Stop one conversation, or all running conversations if --convo is omitted.
+    Interrupt(agents::Target),
     /// Publish a sandbox port on a private HTTPS URL by default.
     Host(access::Host),
     /// Open the sandbox desktop or print its session URL.
@@ -399,6 +418,14 @@ async fn main() -> Result<ExitCode> {
         Command::Exec(exec) => return exec.run(&client, cli.json).await,
         Command::Ps { id } => processes::ps(&client, &id, cli.json).await?,
         Command::History(history) => history.run(&client, cli.json).await?,
+        Command::Prompt(prompt) => prompt.run(&client, cli.json).await?,
+        Command::PromptStatus { id, prompt_id } => {
+            agents::status(&client, &id, &prompt_id, cli.json).await?
+        }
+        Command::Conversations { id } => agents::conversations(&client, &id, cli.json).await?,
+        Command::Events(events) => events.run(&client, cli.json).await?,
+        Command::Steer { target, message } => target.steer(&client, message, cli.json).await?,
+        Command::Interrupt(target) => target.interrupt(&client, cli.json).await?,
         Command::Host(host) => host.run(&client, cli.json).await?,
         Command::Desktop(desktop) => desktop.run(&client, cli.json).await?,
         Command::Browser(browser) => browser.run(&client, cli.json).await?,
