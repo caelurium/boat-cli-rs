@@ -6,6 +6,7 @@ mod apps;
 mod auth;
 mod billing;
 mod ci;
+mod compliance;
 mod context;
 mod environments;
 mod files;
@@ -85,6 +86,22 @@ enum Command {
     App(apps::App),
     /// Inspect GitHub Actions jobs and configure Boat runners.
     Ci(ci::Ci),
+    /// Inspect and send data processing agreements.
+    Dpa {
+        #[command(subcommand)]
+        action: Option<compliance::Dpa>,
+    },
+    /// Inspect subprocessor lists and manage change notifications.
+    Subprocessors {
+        #[command(subcommand)]
+        action: Option<compliance::Processors>,
+    },
+    /// Inspect or enable delete-on-stop retention.
+    #[command(subcommand)]
+    DataRetention(compliance::Retention),
+    /// Inspect asynchronous data deletion.
+    #[command(subcommand)]
+    Deletion(compliance::Deletion),
     /// Show or configure OpenTelemetry export.
     Telemetry {
         #[command(subcommand)]
@@ -388,6 +405,10 @@ async fn main() -> Result<ExitCode> {
         return Ok(result);
     }
     match cli.command {
+        Command::DataRetention(compliance::Retention::Enable { .. }) => {
+            auth::enable_retention(cli.api_url.as_deref(), cli.org.as_deref(), cli.json).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Command::Use { id, clear } => {
             context::select(id, clear, cli.json)?;
             return Ok(ExitCode::SUCCESS);
@@ -425,6 +446,28 @@ async fn main() -> Result<ExitCode> {
     };
     match cli.command {
         Command::List(list) => list.run(&client, cli.json).await?,
+        Command::Dpa { action } => {
+            compliance::dpa(&api, &client, cli.org.as_deref(), action, cli.json).await?
+        }
+        Command::Subprocessors { action } => {
+            compliance::processors(&api, &client, cli.org.as_deref(), action, cli.json).await?
+        }
+        Command::DataRetention(_) => compliance::show(
+            auth::send(
+                api.request(reqwest::Method::GET, &["account", "data-retention"])?,
+                None,
+            )
+            .await?,
+            cli.json,
+        ),
+        Command::Deletion(compliance::Deletion::Status { id }) => compliance::show(
+            auth::send(
+                api.request(reqwest::Method::GET, &["deletion-operations", &id])?,
+                None,
+            )
+            .await?,
+            cli.json,
+        ),
         Command::Rename { id, name } => {
             let request = UpdateSandboxRequest {
                 name: Some(name),

@@ -204,6 +204,42 @@ pub async fn send(
     Ok(data)
 }
 
+// Boat requires a first-party browser session for this irreversible change.
+pub async fn enable_retention(url: Option<&str>, org: Option<&str>, json: bool) -> Result<()> {
+    let base = "https://boat.dev/api/v1";
+    ensure!(
+        url.is_none_or(|u| u.trim_end_matches('/') == base),
+        "retention changes require the hosted Boat API"
+    );
+    let token=env::var("BOAT_SESSION_TOKEN").context("delete-on-stop requires a browser session in BOAT_SESSION_TOKEN; API keys and OAuth cannot enable it")?;
+    ensure!(!token.trim().is_empty(), "empty browser session");
+    let api = Api {
+        base,
+        org,
+        token: SecretString::new(token),
+    };
+    let path = ["account", "data-retention"];
+    let current = send(api.request(reqwest::Method::GET, &path)?, None).await?;
+    let result = if current["enabled"]
+        .as_bool()
+        .context("missing retention status")?
+    {
+        current
+    } else {
+        send(
+            api.request(reqwest::Method::PATCH, &path)?,
+            Some(json!({"enabled":true,"confirmation":"delete archived sandbox data"})),
+        )
+        .await?
+    };
+    ensure!(
+        result["enabled"] == true,
+        "server did not confirm delete-on-stop"
+    );
+    crate::compliance::show(result, json);
+    Ok(())
+}
+
 pub async fn config<'a>(
     command: &Command,
     url: Option<&'a str>,
@@ -262,6 +298,25 @@ pub async fn config<'a>(
         Command::Network(action) => action.scope(),
         Command::ApiKey(action) => action.scope(),
         Command::Ai(action) => action.scope(),
+        Command::Dpa {
+            action:
+                Some(
+                    crate::compliance::Dpa::Send(_)
+                    | crate::compliance::Dpa::Resend { .. }
+                    | crate::compliance::Dpa::Cancel { .. },
+                ),
+        }
+        | Command::Subprocessors {
+            action:
+                Some(
+                    crate::compliance::Processors::Notify(_)
+                    | crate::compliance::Processors::Object { .. },
+                ),
+        } => "account.admin",
+        Command::Dpa { .. }
+        | Command::Subprocessors { .. }
+        | Command::DataRetention(_)
+        | Command::Deletion(_) => "account.read",
         Command::Key(_) => "account.admin",
         Command::Ci(ci) => ci.scope(),
         Command::App(_) | Command::Webhook(_) | Command::Telemetry { .. } => "account.admin",

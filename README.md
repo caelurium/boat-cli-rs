@@ -160,6 +160,22 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## Data processing and retention
+
+```sh
+boatr dpa text
+boatr dpa download -o agreement.pdf
+boatr subprocessors download -o providers.pdf
+boatr data-retention status
+boatr deletion status OPERATION_ID
+```
+
+`dpa download` saves the standard agreement. `dpa send` previews the
+agreement; add `--yes` to email the signer. Use `subprocessors notify add
+EMAIL` to subscribe to changes. `data-retention enable --yes` permanently
+deletes archived data and enables deletion on stop. Boat requires a
+first-party browser session (`BOAT_SESSION_TOKEN`) for this change.
+
 ## Customer-held keys
 
 `key status`, `key public`, `key passkeys` and `key remove-passkey ID`
