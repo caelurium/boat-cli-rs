@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/caelurium/boat-cli-rs/compare/v0.7.0...v0.8.0) (2026-12-16)
+
+
+### Features
+
+* **agents:** prompt coding agents and follow or control conversations ([#20](https://github.com/caelurium/boat-cli-rs/issues/20)) ([7a4d2bb](https://github.com/caelurium/boat-cli-rs/commit/7a4d2bb7c649c2f485db43a6b8eb8b1bbcea4af9))
+* **network:** configure sandbox policies and wait for enforcement ([#25](https://github.com/caelurium/boat-cli-rs/issues/25)) ([359f297](https://github.com/caelurium/boat-cli-rs/commit/359f297fa9568a19013b1506f4b21d75cd67e974))
+* **org:** manage wallets, membership and sandbox visibility defaults ([#28](https://github.com/caelurium/boat-cli-rs/issues/28)) ([3ba47ab](https://github.com/caelurium/boat-cli-rs/commit/3ba47ab04cb981a47ca255e7fcb7408a43f39e83))
+* **prompt:** attach files and request ultrafast mode ([#29](https://github.com/caelurium/boat-cli-rs/issues/29)) ([79bd076](https://github.com/caelurium/boat-cli-rs/commit/79bd076f884513d95531dc4a6a67c56cf0a27fda))
+* **sharing:** manage sandbox visibility and snapshot share codes ([#26](https://github.com/caelurium/boat-cli-rs/issues/26)) ([331a088](https://github.com/caelurium/boat-cli-rs/commit/331a088aee73e5911fd19d3df8f1c5d114b22edc))
+
 ## [0.7.0](https://github.com/caelurium/boat-cli-rs/compare/v0.6.0...v0.7.0) (2026-12-16)
 
 
