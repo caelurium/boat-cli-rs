@@ -30,6 +30,8 @@ pub struct New {
     labels: Labels,
     #[command(flatten)]
     options: Provision,
+    #[command(flatten)]
+    network: crate::network::Policy,
     #[arg(long)]
     no_monitoring: bool,
     #[arg(long)]
@@ -119,7 +121,9 @@ impl New {
             hosted_ports: ports(self.host)?,
             ..Default::default()
         };
-        let result = client.create_sandbox(&request, None).await?;
+        let result: boat_sdk::sandbox::responses::CreateSandboxResponse = client
+            .post_json(&["sandboxes"], &self.network.apply(request)?)
+            .await?;
         if let Some(rows) = result.sandboxes {
             if json {
                 println!("{}", json!(rows.iter().map(summary).collect::<Vec<_>>()));
