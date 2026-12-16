@@ -515,6 +515,10 @@ class CLI(AccountTests, unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["failed"], 1)
 
     def test_oauth_session(self):
+        self.assertEqual(self.cli("status", "--check").returncode, 0)
+        key = self.env.pop("BOAT_API_KEY")
+        self.assertEqual(self.cli("status", "--check").returncode, 1)
+        self.env["BOAT_API_KEY"] = key
         config = Path(self.env["HOME"]) / "config"
         self.env["XDG_CONFIG_HOME"] = str(config)
         path = config / "boatr" / "session.json"

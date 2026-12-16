@@ -20,7 +20,10 @@ pub enum Action {
         codex_auth: Option<std::path::PathBuf>,
     },
     /// Show credentials by profile, without their values.
-    Profiles,
+    Profiles {
+        #[arg(long)]
+        org_only: bool,
+    },
     #[command(subcommand)]
     Profile(Profile),
     /// Inspect or switch the AI credentials proxy.
@@ -126,7 +129,7 @@ pub enum Profile {
 }
 
 #[derive(Args)]
-#[group(multiple = false)]
+#[group(id = "access_change", multiple = false)]
 pub struct Access {
     #[arg(long)]
     everyone: bool,
@@ -353,11 +356,12 @@ impl Action {
     }
     pub async fn run(self, c: &Client, api: &Api<'_>, org: Option<&str>, json: bool) -> Result<()> {
         let value = match self {
-            Self::Profiles => Value::Array(
+            Self::Profiles { org_only } => Value::Array(
                 c.list_credential_profiles()
                     .await?
                     .profiles
                     .iter()
+                    .filter(|p| !org_only || p.owner.kind == "org")
                     .map(summary)
                     .collect(),
             ),
