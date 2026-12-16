@@ -7,7 +7,8 @@
       "include-component-in-tag": false,
       "bump-minor-pre-major": true,
       "initial-version": "0.1.0",
-      "pull-request-header": "## Description\n\nRelease the next version of boatr.\n\n## Changes in this pull request"
+      "pull-request-header": "<!-- release-please: start -->",
+      "pull-request-footer": "<!-- release-please: end -->"
     }
   }
 }
