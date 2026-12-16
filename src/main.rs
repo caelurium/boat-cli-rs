@@ -1,4 +1,5 @@
 mod auth;
+mod environments;
 mod files;
 mod push;
 mod snapshots;
@@ -52,6 +53,9 @@ enum Command {
     Logout,
     /// Show the active authentication method and granted OAuth scopes.
     Status,
+    /// Manage versioned sandbox environments.
+    #[command(subcommand)]
+    Env(environments::Env),
     /// List sandboxes across all result pages.
     List {
         #[arg(long)]
@@ -246,8 +250,8 @@ async fn main() -> Result<ExitCode> {
         _ => {}
     }
     let mut config = auth::config(&cli.command, cli.api_url.as_deref()).await?;
-    if let Some(org) = cli.org {
-        config = config.with_organization(&org)?;
+    if let Some(org) = &cli.org {
+        config = config.with_organization(org)?;
     }
     let client = Client::from_config(config)?;
     let status = |id: &str, state: &str| {
@@ -438,6 +442,7 @@ async fn main() -> Result<ExitCode> {
         } => {
             push::run(&client, &id, dir, to, connection, cli.json).await?;
         }
+        Command::Env(command) => command.run(&client, cli.org.as_deref(), cli.json).await?,
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Snapshots(list) => list.run(&client, cli.json).await?,
         Command::Snapshot(snapshot) => snapshot.run(&client, cli.json).await?,

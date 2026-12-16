@@ -95,6 +95,32 @@ in the current directory and replace it only after the transfer completes.
 Use `-` for raw stdout instead of a local path. `mv` requires `--overwrite`
 to replace an existing destination. `rm -r` removes a directory and its contents.
 
+## Environments
+
+Use `boatr env` to configure named environments. If you signed in before
+environment support was added, run `boatr login` again to grant
+`environment.read` and `environment.write`. Boat also grants access to
+secret values when these permissions are combined. `env info` shows
+variable names and secret file paths without their contents, even with `--json`.
+
+```sh
+boatr env list
+boatr env new dev
+boatr env set-var dev MODE=development
+printf '%s' "$TOKEN" | boatr env set-var dev TOKEN
+boatr env set-file dev .env --from .env.local
+boatr env add-repo dev owner/project --branch main
+boatr env info dev
+boatr new --environment dev
+```
+
+`boatr env set dev --help` lists injection settings. When
+`--safe-for-third-parties` is true, sandboxes withhold repositories,
+secrets and credentials even if their individual settings are enabled.
+Configuration changes create new versions. Apply the latest to a single
+sandbox with `boatr env upgrade dev --sandbox ID`, or omit `--sandbox` to
+upgrade every sandbox using that environment.
+
 ## Snapshots
 
 Save a reusable snapshot under a name, check its status, then create a
