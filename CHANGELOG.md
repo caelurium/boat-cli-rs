@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/caelurium/boat-cli-rs/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* **auth:** sign in with Boat OAuth and refresh saved sessions ([#9](https://github.com/caelurium/boat-cli-rs/issues/9)) ([adbe830](https://github.com/caelurium/boat-cli-rs/commit/adbe830dba970bf3d5d7e3e5b48837021199544c))
+* **snapshots:** save, inspect, restore and delete sandbox snapshots ([#8](https://github.com/caelurium/boat-cli-rs/issues/8)) ([09c5acf](https://github.com/caelurium/boat-cli-rs/commit/09c5acf1ab1585c33fb5ad2cc75a5666acf643dd))
+
 ## [0.2.0](https://github.com/caelurium/boat-cli-rs/compare/v0.1.0...v0.2.0) (2026-12-16)
 
 
