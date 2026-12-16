@@ -160,6 +160,20 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## Webhooks and telemetry
+
+```sh
+boatr webhook create https://example.org/hook -e ready,error
+boatr webhook list
+boatr telemetry set https://otlp.example.org:4318
+boatr telemetry
+```
+
+Webhook creation and rotation print a one-time signing secret. `telemetry set`
+replaces the export configuration, including headers (`-H KEY=VALUE`), and
+reports whether the test export succeeded. Use `telemetry unset` to disable
+it. These commands require an administrator API key.
+
 ## Billing and wallet
 
 ```sh

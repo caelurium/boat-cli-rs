@@ -18,6 +18,28 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_integrations(self):
+        hook = dict(id="wh_1", url="https://example.org", secret="private")
+        self.fixture({
+            ("POST", "/webhooks"): dict(webhook=hook, secret="once"),
+            ("GET", "/webhooks"): dict(webhooks=[hook]),
+            ("PUT", "/telemetry"): dict(telemetry=dict(endpoint="https://example.org", headers=["key"]),
+                                        test=dict(ok=False, status=401, message="private")),
+        })
+        self.assertNotEqual(self.cli("webhook", "create", "http://example.org").returncode, 0)
+        self.assertEqual(self.api.requests, [])
+        result = self.cli("webhook", "create", "https://example.org", "-e", "ready,error")
+        self.assertEqual(result.stdout.strip(), "once", result.stderr)
+        self.assertEqual(self.api.requests[-1][2]["events"], ["sandbox.ready", "sandbox.error"])
+        result = self.cli("webhook", "list", "--json")
+        self.assertEqual(json.loads(result.stdout)[0]["id"], "wh_1")
+        self.assertNotIn("private", result.stdout)
+        result = self.cli("telemetry", "set", "https://example.org", "-H", "key=private==", "--json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.api.requests[-1][2]["headers"], {"key": "private=="})
+        self.assertEqual(json.loads(result.stdout)["testStatus"], 401)
+        self.assertNotIn("private", result.stdout + result.stderr)
+
     def test_billing(self):
         self.fixture({
             ("GET", "/orgs"): dict(type="orgs", activeWalletChosen=True, orgs=[
