@@ -77,6 +77,8 @@ impl Run {
         let request = CreateSandboxRequest {
             from: self.from,
             ttl_seconds: self.options.auto_stop(),
+            env: self.options.variables()?,
+            fail_fast: self.options.fail_fast.then_some(true),
             machine_type: self.options.size,
             no_env: self.options.no_env.then_some(true),
             environment: self.options.environment,
