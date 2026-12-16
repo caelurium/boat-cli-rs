@@ -11,6 +11,11 @@ class Fixture(BaseHTTPRequestHandler):
         if response is None:
             return self.send_error(404)
         self.send_response(200)
+        if isinstance(response, bytes):
+            self.send_header("Content-Type", "application/pdf")
+            self.end_headers()
+            self.wfile.write(response)
+            return
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(json.dumps(dict(ok=True, **response)).encode())
@@ -19,6 +24,34 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_compliance(self):
+        self.fixture({
+            ("GET", "/account/data-retention"): dict(enabled=False),
+            ("GET", "/deletion-operations/op"): dict(operation=dict(status="pending")),
+            ("GET", "/billing/subprocessors"): dict(current=dict(version="v2")),
+            ("GET", "/billing/subprocessors/v2/pdf"): b"%PDF-1.4\n",
+            ("POST", "/billing/subprocessors/contacts"): dict(success=True),
+            ("POST", "/billing/dpa/preview"): dict(sha256="digest"),
+            ("POST", "/billing/dpa/send"): dict(success=True),
+        })
+        self.assertEqual(self.cli("data-retention", "enable").returncode, 2)
+        self.assertNotEqual(self.cli("data-retention", "enable", "--yes").returncode, 0)
+        self.assertEqual(self.api.requests, [])
+        self.assertFalse(json.loads(self.cli("data-retention", "status", "--json").stdout)["enabled"])
+        self.assertIn("pending", self.cli("deletion", "status", "op").stdout)
+        path = Path(self.env["HOME"]) / "list.pdf"
+        result = self.cli("subprocessors", "download", "-o", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(path.read_bytes(), b"%PDF-1.4\n")
+        self.assertEqual(self.cli("subprocessors", "notify", "remove", "me@example.org").returncode, 0)
+        self.assertTrue(self.api.requests[-1][2]["remove"])
+        args = ["dpa", "send", "--company", "Demo", "--country", "US", "--address", "Example",
+                "--role", "controller", "--signer", "Jane", "--signer-email", "j@example.org", "--signer-title", "CEO"]
+        self.assertEqual(self.cli(*args).returncode, 0)
+        self.assertEqual(self.api.requests[-1][1], "/billing/dpa/preview")
+        self.assertEqual(self.cli(*args, "--yes").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2]["sha256"], "digest")
+
     def test_customer_keys(self):
         self.fixture({
             ("GET", "/account/key"): dict(key=dict(recipient="age1demo", fingerprint="abc")),
