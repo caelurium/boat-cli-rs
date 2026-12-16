@@ -135,6 +135,12 @@ impl Api<'_> {
         path: &[&str],
     ) -> Result<reqwest::RequestBuilder> {
         let mut url = reqwest::Url::parse(self.base)?;
+        // Membership management lives on the CLI API, outside public v1.
+        if path.first() == Some(&"teams")
+            && self.base.trim_end_matches('/') == "https://boat.dev/api/v1"
+        {
+            url.set_path("/api/boat");
+        }
         ensure!(
             path.iter().all(|s| !matches!(*s, "" | "." | "..")),
             "invalid API path"
@@ -201,7 +207,7 @@ pub async fn config<'a>(
         }
         Command::List(_) | Command::Info { .. } | Command::Usage { .. } => "sandbox.read",
         Command::Rename { .. } | Command::Extend { .. } => "sandbox.update",
-        Command::Limits { .. } => "account.read",
+        Command::Limits { .. } | Command::Org { .. } => "account.read",
         Command::New(_) => "sandbox.create",
         Command::Recover { .. } | Command::Share { .. } | Command::Unshare { .. } => {
             "sandbox.update"

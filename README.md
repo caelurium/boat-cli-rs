@@ -213,6 +213,24 @@ Configuration changes create new versions. Apply the latest to a single
 sandbox with `boatr env upgrade dev --sandbox ID`, or omit `--sandbox` to
 upgrade every sandbox using that environment.
 
+## Organizations
+
+```sh
+boatr org list
+boatr org status
+boatr org switch team-name
+boatr org members --org team-name
+boatr org invite teammate@example.org --org team-name
+boatr org default-visibility private --org team-name
+boatr org switch personal
+```
+
+`org switch` changes the account-wide billing default. Use `--org` or
+`BOAT_ORG` to override it for a command or shell. `org create NAME` creates
+a shared organization. Membership and settings changes require appropriate
+organization permissions. Team administration uses Boat's CLI endpoints;
+use an admin API key if your OAuth grant does not permit those actions.
+
 ## Sharing
 
 `boatr share ID` grants access to the paying organization's members. Boat

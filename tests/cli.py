@@ -71,6 +71,8 @@ class Boat(BaseHTTPRequestHandler):
             self.respond(type="sandbox.created", status="ready", sandbox=dict(
                 id="demo", name="demo", state=getattr(self.server, "state", "ready"),
                 desktopAvailable=False, snapshotAvailable=False))
+        elif self.path == "/teams/team_demo/invites":
+            self.respond(success=True)
         elif self.path == "/saved-snapshots/dev/shares":
             self.respond(shareCode="bsh_example", share=dict(id="shr_1"))
         elif self.path in ["/sandboxes/demo/share", "/sandboxes/demo/unshare"]:
@@ -96,6 +98,11 @@ class Boat(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_PATCH(self):
+        if self.path in ("/orgs/active", "/orgs/team_demo"):
+            self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.respond(type="org", active=dict(id="me", name="Me", type="personal"),
+                         newSandboxesPrivate=True)
+            return
         if self.path != "/sandboxes/demo":
             return self.send_error(404)
         self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -145,6 +152,14 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/orgs":
+            self.respond(type="orgs", activeWalletChosen=True, orgs=[
+                dict(id="me", name="Me", type="personal", active=True, role="owner", memberCount=1),
+                dict(id="team_demo", name="demo", type="org", active=False, role="admin", memberCount=2)])
+            return
+        if url.path == "/teams/team_demo":
+            self.respond(team=dict(newSandboxesPrivate=True), members=[dict(login="oscar")], invites=[])
+            return
         if url.path == "/saved-snapshots/dev/shares":
             self.respond(shares=[dict(id="shr_1", codePrefix="bsh_ex", useCount=1, status="active")])
             return
@@ -573,6 +588,20 @@ class CLI(unittest.TestCase):
         result = self.cli("fork", "demo", "--label", "env=dev", "--label", "ref=a=b")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.api.body, {"labels": {"env": "dev", "ref": "a=b"}})
+
+    def test_org(self):
+        self.assertEqual(json.loads(self.cli("org", "--json").stdout)["id"], "me")
+        self.assertEqual(json.loads(self.cli("org", "--json", "--org", "demo").stdout)["id"], "team_demo")
+        self.assertNotEqual(self.cli("org", "members").returncode, 0)
+        self.assertIn("oscar", self.cli("org", "members", "--org", "demo").stdout)
+        result = self.cli("org", "invite", "someone@example.org", "--org", "demo")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"email": "someone@example.org"})
+        result = self.cli("org", "default-visibility", "private", "--org", "demo")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"newSandboxesPrivate": True})
+        self.assertEqual(self.cli("org", "switch", "personal").returncode, 0)
+        self.assertEqual(self.api.body, {"org": None})
 
     def test_sharing(self):
         self.assertIn("Stop and resume", self.cli("share", "demo").stderr)

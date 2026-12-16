@@ -5,6 +5,7 @@ mod environments;
 mod files;
 mod lifecycle;
 mod network;
+mod org;
 mod processes;
 mod provision;
 mod push;
@@ -73,6 +74,11 @@ enum Command {
     /// Inspect or change a sandbox network policy.
     #[command(subcommand)]
     Network(network::Network),
+    /// Manage the active wallet, organization membership and visibility defaults.
+    Org {
+        #[command(subcommand)]
+        action: Option<org::Org>,
+    },
     /// List running sandboxes, or use --all for every state.
     List(lifecycle::List),
     /// Change the display name of a sandbox.
@@ -359,6 +365,12 @@ async fn main() -> Result<ExitCode> {
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
+        Command::Org { action } => {
+            action
+                .unwrap_or(org::Org::Status)
+                .run(&client, &api, cli.org.as_deref(), cli.json)
+                .await?
+        }
         Command::Share { id } => snapshots::visibility(&client, &id, true, cli.json).await?,
         Command::Unshare { id } => snapshots::visibility(&client, &id, false, cli.json).await?,
         Command::Recover { id } => {
