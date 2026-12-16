@@ -18,6 +18,25 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_apps(self):
+        self.fixture({
+            ("GET", "/oauth/apps"): dict(apps=[dict(clientId="a", name="dev", clientSecret="redact"),
+                dict(clientId="b", name="dev")], connections=[dict(clientId="c", appName="dev")]),
+            ("POST", "/oauth/apps"): dict(clientId="app"),
+            ("PATCH", "/oauth/apps/a"): dict(app=dict(clientId="a", name="new")),
+            ("DELETE", "/oauth/connections/c"): dict(success=True),
+        })
+        result = self.cli("app", "create", "demo", "--redirect-uri", "http://localhost:4321", "--no-secret")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.requests[-1][2]["clientType"], "public")
+        self.assertNotIn("redact", self.cli("app", "list", "--json").stdout)
+        self.assertEqual(self.cli("app", "delete", "a").returncode, 2)
+        self.assertIn("ambiguous", self.cli("app", "secret", "dev").stderr)
+        self.assertEqual(self.cli("app", "update", "a", "--name", "new").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], {"name": "new"})
+        self.assertEqual(self.cli("app", "disconnect", "dev").returncode, 0)
+        self.assertEqual(self.api.requests[-1][:2], ("DELETE", "/oauth/connections/c"))
+
     def test_integrations(self):
         hook = dict(id="wh_1", url="https://example.org", secret="private")
         self.fixture({
