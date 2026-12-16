@@ -246,6 +246,17 @@ pub async fn config<'a>(
     org: Option<&'a str>,
 ) -> Result<(Config, Api<'a>)> {
     let base = url.unwrap_or("https://boat.dev/api/v1");
+    if matches!(command, Command::Key(crate::keys::Key::Forget { .. })) {
+        ensure!(
+            base.trim_end_matches('/') == "https://boat.dev/api/v1",
+            "key forget requires the hosted Boat API"
+        );
+        let token=SecretString::new(env::var("BOAT_SESSION_TOKEN").context("key forget requires a first-party BOAT_SESSION_TOKEN; use the Boat dashboard if unavailable")?);
+        return Ok((
+            Config::from_session_token(token.expose_secret())?,
+            Api { base, org, token },
+        ));
+    }
     if let Some(key) = api_key()? {
         return Ok((
             Config::new(&key)?.with_base_url(base)?,
@@ -317,7 +328,7 @@ pub async fn config<'a>(
         | Command::Subprocessors { .. }
         | Command::DataRetention(_)
         | Command::Deletion(_) => "account.read",
-        Command::Key(_) => "account.admin",
+        Command::Key(_) => "account.read",
         Command::Ci(ci) => ci.scope(),
         Command::App(_) | Command::Webhook(_) | Command::Telemetry { .. } => "account.admin",
         Command::Billing {

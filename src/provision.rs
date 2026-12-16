@@ -97,7 +97,7 @@ fn ports(values: Vec<String>) -> Result<Option<Vec<HostPortRequest>>> {
 }
 
 impl New {
-    pub async fn run(self, client: &Client, json: bool) -> Result<()> {
+    pub async fn run(self, client: &Client, sealed: bool, json: bool) -> Result<()> {
         let setup_script = self.setup_file.map(fs::read_to_string).transpose()?;
         ensure!(
             setup_script.as_ref().is_none_or(|s| s.len() <= 65536),
@@ -123,12 +123,19 @@ impl New {
             hosted_ports: ports(self.host)?,
             ..Default::default()
         };
-        let mut body = self.network.apply(request)?;
+        let mut body = self.network.apply(&request)?;
         if self.keep_files {
             body["keepFiles"] = json!(true);
         }
-        let result: boat_sdk::sandbox::responses::CreateSandboxResponse =
-            client.post_json(&["sandboxes"], &body).await?;
+        let result = if !self.keep_files && body.get("network").is_none() {
+            crate::keys::provisioned(client.create_sandbox(&request, None).await)?
+        } else {
+            ensure!(
+                !sealed,
+                "sealed creation does not support network overrides or --keep-files"
+            );
+            client.post_json(&["sandboxes"], &body).await?
+        };
         if let Some(rows) = result.sandboxes {
             if json {
                 println!("{}", json!(rows.iter().map(summary).collect::<Vec<_>>()));

@@ -178,22 +178,47 @@ first-party browser session (`BOAT_SESSION_TOKEN`) for this change.
 
 ## Customer-held keys
 
-`key status`, `key public`, `key passkeys` and `key remove-passkey ID`
-use the Boat API directly with an admin API key.
-
-The Rust SDK does not implement sealed key delivery. For the other `key`
-commands, `ai push` and `env push`, explicitly configure the official
-Boat CLI. These operations use its login or `BOAT_API_KEY`, its key files
-and its trust store. They do not use your `boatr login` session.
+`boatr` uses the Rust SDK directly. No helper or separate CLI login is
+needed. Check `boatr key status` first. If you already use a customer key,
+verify your existing age identity against Boat and pin it on this machine:
 
 ```sh
-export BOATR_KEY_HELPER="$(command -v boat)"
-boatr key send ID --key-file ./customer-key.txt
+boatr key pin --key-file ./customer-key.txt
+boatr key public
+boatr key send ID
+boatr ai push ID
+boatr env push work ID
 ```
 
-For key-owned sandboxes, use the official `boat` CLI directly for creating,
-resuming, forking and working with encrypted data. `boatr` does not
-automatically deliver keys or decrypt API responses.
+To enable encryption for the first time, use `boatr key create` or
+`boatr key use PATH`. Registration requires sufficient account privileges.
+Creation saves a private file before contacting the registration endpoint
+and never overwrites it. Back it up. If activation is interrupted, retry
+`key use` with the same file. Returned setup scripts are saved privately
+for manual use, never executed automatically.
+
+Pins and rotation records live under `$XDG_CONFIG_HOME/boatr/keys`
+(default `~/.config/boatr/keys`), scoped to the API, account and explicit
+`--org`. The selected key file is remembered. `--key-file` or `BOAT_KEY_FILE`
+overrides it; `BOAT_PRIVATE_KEY` supplies an in-memory identity when no
+file override is set. Use mode `0600` for identity files.
+
+`new`, `resume` and `fork` deliver restore keys automatically. If delivery
+is pending, retry `key send ID` for each reported sandbox instead of
+repeating provisioning. `ai push` sends supported provider variables and
+optional `--codex-auth FILE`; `env push NAME` targets running sandboxes of
+that environment unless you supply IDs. Sealed prompts support `--detach`;
+attachments and speed overrides are unavailable. The SDK rejects unsupported
+protected operations, including command streaming. Sealed provisioning
+doesn't support network overrides, `--keep-files`, fork `--no-snapshots`
+or `--beta-resume-memory-snapshot`.
+
+`key rotate` keeps both files; rerun it to resume an interrupted rotation.
+Update any file override after rotation. `key recover --old-key-file PATH`
+rewraps data to the current key. With encryption off, add `--boat-managed`
+to release it to Boat. `key off --yes` returns encryption to Boat.
+`key forget --yes --confirm NAME` permanently deletes locked data and
+requires a first-party `BOAT_SESSION_TOKEN` on the hosted API.
 
 ## GitHub Actions
 
