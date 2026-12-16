@@ -42,6 +42,20 @@ five seconds and disconnects after three unanswered probes. Adjust these with
 `BOATR_ALIVE_COUNT`. To disconnect immediately in an interactive session,
 press Enter, then type `~.`.
 
+## Push a directory
+
+```sh
+boatr push ID .
+boatr push ID ./src --to /home/user/project/src
+```
+
+`push` copies the directory contents to `/home/user/<directory name>` by
+default. Inside a Git worktree it copies tracked files with local changes
+and non-ignored untracked files. Outside Git it includes hidden files and
+empty directories. Symlinks are copied as links. The transfer streams over
+SSH and needs `tar` on the sandbox. Matching files are replaced; unrelated
+remote files are left in place.
+
 ## Files
 
 Use `boatr files` to work with sandbox files without an SSH session.

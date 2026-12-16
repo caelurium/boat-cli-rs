@@ -156,6 +156,65 @@ class CLI(unittest.TestCase):
             self.assertEqual(self.api.body, {"source": "old", "destination": "new",
                                              "overwrite": bool(flags)})
 
+    def local_push(self, source, destination):
+        # Replace the network hop, but run the actual extraction command and tar.
+        home = Path(self.env["HOME"])
+        ssh = home / "ssh"
+        ssh.write_text('#!/bin/sh\nfor arg do cmd=$arg; done\nexec sh -c "$cmd"\n')
+        ssh.chmod(0o755)
+        self.env["PATH"] = f"{home}:{self.env['PATH']}"
+        self.api.endpoint = "127.0.0.1:22"
+        self.api.host_key = "ssh-ed25519 AAAA"
+        return self.cli("push", "demo", source, "--to", destination, "--json")
+
+    def test_push_git_subdirectory(self):
+        home = Path(self.env["HOME"])
+        repo = home / "repo"
+        source = repo / "src"
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        (repo / ".gitignore").write_text("*.log\noutput/\n")
+        (source / "tracked.log").write_text("tracked")
+        subprocess.run(["git", "-C", repo, "add", "-f", "src/tracked.log"], check=True)
+        (source / "tracked.log").write_text("modified")
+        (source / "ignored.log").write_text("ignored")
+        (source / "output").mkdir()
+        (source / "output" / "ignored").touch()
+        (source / "new\nfile").write_bytes(b"\xff\x00")
+        (source / "link").symlink_to("tracked.log")
+        dest = home / "sandbox's $dir"
+        dest.mkdir()
+        (dest / "unrelated").touch()
+        result = self.local_push(source, dest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["entries"], 3)
+        self.assertEqual({p.name for p in dest.iterdir()},
+                         {"tracked.log", "new\nfile", "link", "unrelated"})
+        self.assertEqual((dest / "tracked.log").read_text(), "modified")
+        self.assertEqual((dest / "new\nfile").read_bytes(), b"\xff\x00")
+        self.assertTrue((dest / "link").is_symlink())
+
+    def test_push_plain_directory(self):
+        home = Path(self.env["HOME"])
+        source = home / "source"
+        (source / "empty").mkdir(parents=True)
+        (source / ".hidden").write_text("data")
+        dest = home / "dest"
+        result = self.local_push(source, dest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((dest / "empty").is_dir())
+        self.assertEqual((dest / ".hidden").read_text(), "data")
+
+    def test_push_remote_failure(self):
+        home = Path(self.env["HOME"])
+        source = home / "source"
+        source.mkdir()
+        dest = home / "not-a-directory"
+        dest.touch()
+        result = self.local_push(source, dest)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
     def start_ssh(self, mismatch=False):
         listener = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(listener.close)
