@@ -91,6 +91,7 @@ dependencies = [
  "clap",
  "clap_complete",
  "reqwest",
+ "serde",
  "serde_json",
  "shell-words",
  "tar",

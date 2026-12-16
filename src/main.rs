@@ -1,13 +1,14 @@
+mod auth;
 mod files;
 mod push;
 mod snapshots;
 mod ssh;
 
-use std::{env, io, process::ExitCode};
+use std::{io, process::ExitCode};
 
 use anyhow::{Context, Result, ensure};
 use boat_sdk::{
-    Client, Config,
+    Client,
     commands::CommandRequest,
     sandbox::{
         AutoStop, MachineSize, SandboxListQuery,
@@ -23,7 +24,7 @@ use serde_json::{Value, json};
 #[command(
     name = "boatr",
     version,
-    about = "Manage Boat sandboxes with BOAT_API_KEY"
+    about = "Manage Boat sandboxes. Sign in with boatr login or set BOAT_API_KEY."
 )]
 struct Cli {
     /// Boat API root, including /api/v1.
@@ -41,6 +42,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Sign in to Boat with your browser.
+    Login {
+        /// Print the sign-in link without opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Revoke and remove the saved Boat OAuth session.
+    Logout,
+    /// Show the active authentication method and granted OAuth scopes.
+    Status,
     /// List sandboxes across all result pages.
     List {
         #[arg(long)]
@@ -215,15 +226,26 @@ fn show(s: &Sandbox, json: bool) {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
-    if let Command::Completions { shell } = cli.command {
-        generate(shell, &mut Cli::command(), "boatr", &mut io::stdout());
-        return Ok(ExitCode::SUCCESS);
+    match cli.command {
+        Command::Completions { shell } => {
+            generate(shell, &mut Cli::command(), "boatr", &mut io::stdout());
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Login { no_browser } => {
+            auth::login(no_browser, cli.json).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Logout => {
+            auth::logout(cli.json).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Status => {
+            auth::status(cli.json)?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        _ => {}
     }
-    let mut config =
-        Config::new(&env::var("BOAT_API_KEY").context("set BOAT_API_KEY to a Boat API key")?)?;
-    if let Some(url) = cli.api_url {
-        config = config.with_base_url(&url)?;
-    }
+    let mut config = auth::config(&cli.command, cli.api_url.as_deref()).await?;
     if let Some(org) = cli.org {
         config = config.with_organization(&org)?;
     }
@@ -419,7 +441,9 @@ async fn main() -> Result<ExitCode> {
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Snapshots(list) => list.run(&client, cli.json).await?,
         Command::Snapshot(snapshot) => snapshot.run(&client, cli.json).await?,
-        Command::Completions { .. } => unreachable!(),
+        Command::Login { .. } | Command::Logout | Command::Status | Command::Completions { .. } => {
+            unreachable!()
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

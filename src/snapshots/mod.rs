@@ -166,6 +166,13 @@ fn print_saved(s: &SavedSnapshot, json: bool) {
 }
 
 impl Snapshot {
+    pub fn scope(&self) -> &'static str {
+        match self.action {
+            None | Some(Action::Rm { .. } | Action::Delete { .. }) => "snapshot.write",
+            Some(_) => "snapshot.read",
+        }
+    }
+
     pub async fn run(self, client: &Client, json: bool) -> Result<()> {
         ensure!(
             self.action.is_none() || self.id.is_none(),

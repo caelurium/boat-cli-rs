@@ -14,10 +14,13 @@ Or build from source with Rust 1.95 or newer: `cargo install --locked --path .`.
 
 ## Getting started
 
-Set `BOAT_API_KEY` to a [Boat API key](https://docs.boat.dev/api-keys).
-Use `--org NAME` or `BOAT_ORG` to select an organization.
+Run `boatr login` and approve access in your browser. Select only the
+permissions and sandboxes you want to use. Run `boatr status` to see your
+authentication method and granted scopes. Use `--org NAME` or `BOAT_ORG`
+to select an organization.
 
 ```sh
+boatr login
 boatr list
 boatr info ID --json
 boatr ssh ID
@@ -28,6 +31,22 @@ boatr forward ID --remote 3000
 
 `exec` returns the remote exit code. Pass a single string for shell syntax
 or separate arguments to preserve spaces and special characters.
+
+## Authentication
+
+`boatr login` uses Boat OAuth with PKCE. Use `boatr login --no-browser`
+to open the printed link yourself. The browser must be able to reach the
+CLI at `http://localhost:47863/callback`. For a remote shell, forward
+port 47863 to that machine.
+
+The CLI stores the token pair in a private file at
+`~/.config/boatr/session.json` (or `$XDG_CONFIG_HOME/boatr/session.json`)
+and refreshes it automatically. `boatr logout` revokes the grant and
+removes the file. Run `boatr login` again to change permissions.
+
+For scripts and CI, set `BOAT_API_KEY` to a [Boat API key](https://docs.boat.dev/api-keys).
+It takes precedence over a saved login. Custom API URLs require an API key;
+saved OAuth credentials are used only with Boat's hosted API.
 
 ## SSH
 
