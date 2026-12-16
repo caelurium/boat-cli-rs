@@ -1,6 +1,7 @@
 mod auth;
 mod environments;
 mod files;
+mod processes;
 mod push;
 mod snapshots;
 mod ssh;
@@ -10,7 +11,6 @@ use std::{io, process::ExitCode};
 use anyhow::{Context, Result, ensure};
 use boat_sdk::{
     Client,
-    commands::CommandRequest,
     sandbox::{
         AutoStop, MachineSize, SandboxListQuery,
         requests::{CreateSandboxRequest, ForkRequest, ResumeRequest, StopRequest},
@@ -99,18 +99,12 @@ enum Command {
         #[arg(long, required = true)]
         yes: bool,
     },
-    /// Run a command via the Boat API.
-    Exec {
-        id: String,
-        #[arg(long)]
-        cwd: Option<String>,
-        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=600))]
-        timeout: Option<u32>,
-        #[arg(long)]
-        detach: bool,
-        #[arg(required = true, trailing_var_arg = true)]
-        command: Vec<String>,
-    },
+    /// Run a command via the Boat API or manage a detached command.
+    Exec(processes::Exec),
+    /// Show live processes or the last stored sample of a stopped sandbox.
+    Ps { id: String },
+    /// List command history or read a command's stored output.
+    History(processes::History),
     /// Open a shell or run a command with OpenSSH.
     Ssh {
         id: String,
@@ -355,50 +349,9 @@ async fn main() -> Result<ExitCode> {
                 println!("{id}  {}  deletion: {}", op.status, op.id);
             }
         }
-        Command::Exec {
-            id,
-            command,
-            cwd,
-            timeout,
-            detach,
-        } => {
-            let request = CommandRequest {
-                command: shell_command(command),
-                cwd,
-                timeout_seconds: timeout,
-            };
-            if detach {
-                let result = client.start_command(&id, &request).await?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        json!({"processId":result.process_id,"pid":result.pid})
-                    );
-                } else {
-                    println!("{}", result.process_id);
-                }
-            } else {
-                let out = client.run_command(&id, &request).await?;
-                if cli.json {
-                    println!(
-                        "{}",
-                        json!({"stdout":out.stdout,"stderr":out.stderr,"exitCode":out.exit_code,
-                        "success":out.success,"timedOut":out.timed_out,"signal":out.signal})
-                    );
-                } else {
-                    print!("{}", out.stdout);
-                    eprint!("{}", out.stderr);
-                }
-                let code = if out.timed_out {
-                    124
-                } else {
-                    out.exit_code
-                        .and_then(|n| u8::try_from(n).ok())
-                        .unwrap_or(u8::from(!out.success))
-                };
-                return Ok(ExitCode::from(code));
-            }
-        }
+        Command::Exec(exec) => return exec.run(&client, cli.json).await,
+        Command::Ps { id } => processes::ps(&client, &id, cli.json).await?,
+        Command::History(history) => history.run(&client, cli.json).await?,
         Command::Ssh {
             id,
             tty,

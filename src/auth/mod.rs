@@ -155,7 +155,7 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         Command::Resume { .. } => "sandbox.resume",
         Command::Fork { .. } => "sandbox.fork",
         Command::Delete { .. } => "sandbox.delete",
-        Command::Exec { .. } => "exec",
+        Command::Exec(_) | Command::Ps { .. } | Command::History(_) => "exec",
         Command::Ssh { .. }
         | Command::Scp { .. }
         | Command::Forward { .. }
