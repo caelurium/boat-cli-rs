@@ -32,6 +32,38 @@ boatr forward ID --remote 3000
 `exec` returns the remote exit code. Pass a single string for shell syntax
 or separate arguments to preserve spaces and special characters.
 
+## Commands and processes
+
+```sh
+boatr exec ID --stream 'cargo test'
+job=$(boatr exec ID --detach 'npm run dev')
+boatr exec ID --status "$job"
+boatr exec ID --attach "$job"
+boatr exec ID --kill "$job"
+```
+
+`--attach` starts at the beginning of the logs and returns the command's
+exit code. It resumes both channels when Boat requests a reconnect.
+Interrupting the attachment leaves the detached job running. With `--json`,
+`--stream` and `--attach` emit one JSON object per line.
+
+Use `--timeout 0` for an unlimited run. Timeouts above 600 seconds also
+start a detached job and follow its output. The CLI enforces those longer
+deadlines while connected, so keep it running for the timeout to apply.
+Timed-out commands return exit code 124.
+
+```sh
+boatr ps ID
+boatr history ID --mode commands --limit 20
+boatr history ID cmd_example --follow
+boatr history ID cmd_example --stderr
+```
+
+`ps` shows OS process IDs and labels stored samples from stopped sandboxes.
+Use the Boat process ID from `--detach` for process controls and the
+`cmd_…` history ID for stored logs. History reads stdout by default;
+`--stderr` selects the other channel.
+
 ## Authentication
 
 `boatr login` uses Boat OAuth with PKCE. Use `boatr login --no-browser`

@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 boat-sdk = { git = "https://github.com/caelurium/boat-sdk-rs", tag = "v0.7.0" }
 clap = { version = "4", features = ["derive", "env"] }
 clap_complete = "4"
