@@ -57,6 +57,12 @@ jobs:
           toolchain: "1.95.0"
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --workspace
+      - name: Exercise the CLI against local Boat and SSH servers
+        run: |
+          cargo build --locked --bin boatr
+          python3 -m venv "$RUNNER_TEMP/cli-tests"
+          "$RUNNER_TEMP/cli-tests/bin/pip" install paramiko==5.1.0
+          "$RUNNER_TEMP/cli-tests/bin/python" tests/cli.py
 
   rust-docs:
     name: rust-docs

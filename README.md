@@ -2,8 +2,6 @@
 
 An independent Rust CLI for Boat sandboxes, built on boat-sdk-rs.
 
-Run locally with `cargo run --locked -- --version`.
-
 ## Installation
 
 After the first release syncs to [the Homebrew tap](https://github.com/ch55secake/homebrew-tap), run:
@@ -11,3 +9,51 @@ After the first release syncs to [the Homebrew tap](https://github.com/ch55secak
 ```sh
 brew install ch55secake/tap/boatr
 ```
+
+Or build from source with Rust 1.95 or newer: `cargo install --locked --path .`.
+
+## Getting started
+
+Set `BOAT_API_KEY` to a [Boat API key](https://docs.boat.dev/api-keys).
+Use `--org NAME` or `BOAT_ORG` to select an organization.
+
+```sh
+boatr list
+boatr info ID --json
+boatr ssh ID
+boatr exec ID 'pwd && ls'
+boatr scp ./file ID:/tmp/file
+boatr forward ID --remote 3000
+```
+
+`exec` returns the remote exit code. Pass a single string for shell syntax
+or separate arguments to preserve spaces and special characters.
+
+## SSH
+
+`ssh`, `scp` and `forward` use OpenSSH on macOS and Linux. On first use,
+boatr generates `~/.ssh/boatr` with `ssh-keygen`. To use an existing key
+and its `.pub` file, specify `-i PATH` or `BOATR_IDENTITY`. The CLI registers
+the public key with Boat and verifies the server against Boat's host key.
+
+OpenSSH takes over the terminal directly. It probes a silent server every
+five seconds and disconnects after three unanswered probes. Adjust these with
+`--alive-interval` and `--alive-count` or `BOATR_ALIVE_INTERVAL` and
+`BOATR_ALIVE_COUNT`. To disconnect immediately in an interactive session,
+press Enter, then type `~.`.
+
+## Sandbox lifecycle
+
+```sh
+boatr new --name dev --ttl 3600
+boatr stop ID
+boatr resume ID
+boatr fork ID
+boatr delete ID --yes
+```
+
+These commands report the requested operation without waiting for it to finish.
+Use `boatr info ID` to check state. Deletion permanently removes the sandbox and snapshots.
+
+Generate shell completions with `boatr completions zsh` (also bash, fish,
+PowerShell and Elvish).
