@@ -126,7 +126,7 @@ enum Command {
     Push {
         id: String,
         dir: std::path::PathBuf,
-        /// Destination directory (default: /home/user/<directory name>).
+        /// Destination directory (defaults to the local folder name under /home/user).
         #[arg(long)]
         to: Option<String>,
         #[command(flatten)]
