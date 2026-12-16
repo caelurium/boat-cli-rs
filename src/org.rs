@@ -59,7 +59,7 @@ async fn team(api: &Api<'_>, path: &[&str], body: Option<Value>) -> Result<Value
     } else {
         Method::GET
     };
-    let mut request = api.request(method, path)?;
+    let mut request = api.cli_request(method, path)?;
     if let Some(data) = body {
         request = request
             .header("Content-Type", "application/json")

@@ -130,18 +130,35 @@ pub struct Api<'a> {
 }
 
 impl Api<'_> {
+    /// CLI-only routes live on the same Boat origin as the public API.
+    pub fn cli_request(
+        &self,
+        method: reqwest::Method,
+        path: &[&str],
+    ) -> Result<reqwest::RequestBuilder> {
+        let base = if self.base.trim_end_matches('/') == "https://boat.dev/api/v1" {
+            "https://boat.dev/api/boat"
+        } else {
+            self.base
+        };
+        self.at(base, method, path)
+    }
+
     pub fn request(
         &self,
         method: reqwest::Method,
         path: &[&str],
     ) -> Result<reqwest::RequestBuilder> {
-        let mut url = reqwest::Url::parse(self.base)?;
-        // Membership management lives on the CLI API, outside public v1.
-        if path.first() == Some(&"teams")
-            && self.base.trim_end_matches('/') == "https://boat.dev/api/v1"
-        {
-            url.set_path("/api/boat");
-        }
+        self.at(self.base, method, path)
+    }
+
+    fn at(
+        &self,
+        base: &str,
+        method: reqwest::Method,
+        path: &[&str],
+    ) -> Result<reqwest::RequestBuilder> {
+        let mut url = reqwest::Url::parse(base)?;
         ensure!(
             path.iter().all(|s| !matches!(*s, "" | "." | "..")),
             "invalid API path"
@@ -162,6 +179,28 @@ impl Api<'_> {
         }
         Ok(request)
     }
+}
+
+pub async fn send(
+    mut request: reqwest::RequestBuilder,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value> {
+    if let Some(data) = body {
+        request = request
+            .header("Content-Type", "application/json")
+            .body(data.to_string());
+    }
+    let response = request.send().await?.error_for_status()?;
+    ensure!(response.status().is_success(), "Boat refused the request");
+    if response.status() == reqwest::StatusCode::NO_CONTENT {
+        return Ok(json!({"ok":true}));
+    }
+    let data: serde_json::Value = serde_json::from_slice(&response.bytes().await?)?;
+    ensure!(
+        data["ok"] != false && data["success"] != false,
+        "Boat reported an unsuccessful operation"
+    );
+    Ok(data)
 }
 
 pub async fn config<'a>(
@@ -215,6 +254,7 @@ pub async fn config<'a>(
         }
         Command::Network(action) => action.scope(),
         Command::ApiKey(action) => action.scope(),
+        Command::Ai(action) => action.scope(),
         Command::Run(job) => {
             job.check_scopes(&session.scopes)?;
             "sandbox.create"

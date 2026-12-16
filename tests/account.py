@@ -18,6 +18,31 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_ai(self):
+        profile = dict(id="profile1", name="main", isDefault=True, canManage=True, connected=["provider"],
+                       owner=dict(id="me", kind="personal", name="Me", aiProxyEnabled=True),
+                       createdAt="now", updatedAt="now", customApis=[], value="never-display")
+        self.fixture({
+            ("GET", "/credential-profiles"): dict(type="profiles", profiles=[profile]),
+            ("PUT", "/credential-profiles/main/keys/provider"): dict(type="profile", success=True, profile=profile),
+            ("PUT", "/credential-profiles/profile1/accounts/provider/account1/active"):
+                dict(type="accounts", success=True, accounts=[dict(id="account1", label="test", active=True)],
+                     profileId="profile1", credential="provider"),
+            ("PUT", "/sandboxes/demo/ai-access"): dict(type="ai", success=True, blocked=True, sandboxId="demo"),
+            ("GET", "/sandboxes/demo/ai-usage?days=2"): dict(dollars=1.25),
+        })
+        result = self.cli("ai", "profile", "set-key", "main", "provider", input="never-display\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.requests[-1][2], dict(value="never-display"))
+        self.assertNotIn("never-display", result.stdout + result.stderr)
+        self.assertNotIn("never-display", self.cli("ai", "profiles", "--json").stdout)
+        result = self.cli("ai", "switch", "provider", "account1", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)[0]["active"])
+        self.assertEqual(self.cli("ai", "block", "demo").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], dict(blocked=True))
+        self.assertIn("1.25", self.cli("ai", "usage", "demo", "--days", "2").stdout)
+
     def fixture(self, responses):
         self.api.RequestHandlerClass = Fixture
         self.api.responses = responses
