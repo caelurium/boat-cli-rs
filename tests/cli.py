@@ -1,16 +1,19 @@
 """Local integration tests: uv run --with paramiko python tests/cli.py"""
 
+import io
 import json
 import os
 import shlex
 import socket
 import subprocess
+import tarfile
 import tempfile
 import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import paramiko
 
@@ -32,6 +35,11 @@ class Boat(BaseHTTPRequestHandler):
                          exitCode=42, timedOut=False)
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
+        elif self.path == "/saved-snapshots":
+            self.respond(type="snapshot.saving", status="saving",
+                         snapshot=dict(name=self.server.body["name"], status="saving",
+                                       sourceSandboxId=self.server.body["sandboxId"],
+                                       createdAt="2026-01-01T00:00:00Z"))
         elif self.path in ("/sandboxes/demo/files/upload-url", "/sandboxes/demo/files/download-url"):
             method = "PUT" if self.path.endswith("/upload-url") else "GET"
             self.respond(type="file.url", method=method, path=self.server.body["path"],
@@ -50,7 +58,44 @@ class Boat(BaseHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def do_DELETE(self):
+        if self.path == "/saved-snapshots/dev":
+            self.respond(type="snapshot.deleted", name="dev", status="deleted")
+        elif (self.path == "/snapshots/snap1"
+              and self.headers.get("X-Ascii-Confirm-Delete") == "snap1"):
+            self.respond(type="deletion", operation=dict(id="op1", kind="snapshot",
+                         targetId="snap1", reason="requested", status="pending",
+                         attemptCount=0, requestedAt="2026-01-01T00:00:00Z"))
+        else:
+            self.send_error(404)
+
     def do_GET(self):
+        url = urlsplit(self.path)
+        query = parse_qs(url.query)
+        if url.path == "/sandboxes/bx_demo/snapshots":
+            more = "cursor" not in query
+            self.respond(type="snapshots", snapshots=[dict(id="first" if more else "second",
+                         sandboxId="bx_demo", status="completed", createdAt="2026-01-01T00:00:00Z")],
+                         pageInfo=dict(limit=1, hasMore=more, nextCursor="after1"))
+            return
+        if url.path == "/sandboxes/bx_demo/snapshots/latest":
+            self.respond(type="snapshot.latest", snapshot=dict(id="snap1", sandboxId="bx_demo",
+                         status="completed", createdAt="2026-01-01T00:00:00Z"))
+            return
+        if url.path == "/snapshots/snap1/tree":
+            self.respond(type="snapshot.tree", snapshotId="snap1", sandboxId="bx_demo",
+                         generation=1, treeAvailable=True, truncated=True, fileCount=2,
+                         totalSizeBytes=5, entries=[dict(path="a", kind="file", size=2)])
+            return
+        if url.path == "/snapshots/snap1/files":
+            path = query.get("path", [None])[0]
+            content = self.server.archive if path is None else path.encode() + b"\x00\xff"
+            self.send_response(200)
+            self.send_header("X-Snapshot-Entry-Kind", "dir" if path is None else "file")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+            return
         if self.path == "/blob?secret=private-token":
             if "Authorization" in self.headers:
                 return self.send_error(403)
@@ -121,6 +166,69 @@ class CLI(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["id"], "copy")
         self.assertEqual(self.api.body, {"ttlSeconds": None, "noEnv": True})
+
+    def test_snapshot_save_pending(self):
+        result = self.cli("snapshot", "bx_demo", "dev", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"sandboxId": "bx_demo", "name": "dev"})
+        self.assertEqual(json.loads(result.stdout)["status"], "saving")
+
+    def test_snapshot_pagination(self):
+        for flags, expected in [([], ["first"]), (["--all"], ["first", "second"])]:
+            result = self.cli("snapshots", "bx_demo", "--json", "--limit", "1", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([s["id"] for s in json.loads(result.stdout)], expected)
+
+    def test_snapshot_delete_confirmation(self):
+        for args in [("delete", "snap1"), ("delete", "--all", "bx_demo"), ("rm", "dev")]:
+            result = self.cli("snapshot", *args)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--yes", result.stderr)
+        result = self.cli("snapshot", "delete", "snap1", "--yes", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)[0]["operationId"], "op1")
+        result = self.cli("snapshot", "rm", "dev", "--yes", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "deleted")
+
+    def test_snapshot_tree(self):
+        result = self.cli("snapshot", "tree", "bx_demo", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tree = json.loads(result.stdout)
+        self.assertTrue(tree["truncated"])
+        self.assertEqual(tree["entries"][0]["path"], "a")
+
+    def test_snapshot_selective_pull(self):
+        out = Path(self.env["HOME"]) / "selected"
+        result = self.cli("snapshot", "--json", "pull", "bx_demo", "-o", out,
+                          "--path", "/home/user/a b", "--path", "second")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["snapshotId"], "snap1")
+        self.assertEqual((out / "home/user/a b").read_bytes(), b"/home/user/a b\x00\xff")
+        self.assertEqual((out / "second").read_bytes(), b"second\x00\xff")
+        result = self.cli("snapshot", "pull", "snap1", "-o", out)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already exists", result.stderr)
+
+    def test_snapshot_archive(self):
+        home = Path(self.env["HOME"])
+        out = home / "restored"
+        for name in ["../escape", "project/data"]:
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode="w") as archive:
+                for filename in ["first", name]:
+                    info = tarfile.TarInfo(filename)
+                    info.size = 3
+                    archive.addfile(info, io.BytesIO(b"abc"))
+            self.api.archive = data.getvalue()
+            result = self.cli("snapshot", "pull", "snap1", "--out", out)
+            if name == "../escape":
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(out.exists())
+                self.assertFalse((home / "escape").exists())
+            else:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((out / name).read_bytes(), b"abc")
 
     def test_file_round_trip(self):
         path = Path(self.env["HOME"]) / "large.bin"

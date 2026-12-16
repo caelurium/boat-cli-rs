@@ -76,6 +76,38 @@ in the current directory and replace it only after the transfer completes.
 Use `-` for raw stdout instead of a local path. `mv` requires `--overwrite`
 to replace an existing destination. `rm -r` removes a directory and its contents.
 
+## Snapshots
+
+Save a reusable snapshot under a name, check its status, then create a
+sandbox from it once ready. Reusing a name replaces the previous save.
+
+```sh
+boatr snapshot ID dev-base
+boatr snapshot saved dev-base
+boatr new --from dev-base
+boatr snapshot rm dev-base --yes
+```
+
+Use `boatr snapshot saved` to list saved names. Ordinary filesystem snapshots
+have their own IDs and can be inspected without starting the sandbox:
+
+```sh
+boatr snapshots --all
+boatr snapshots ID --limit 10
+boatr snapshot latest ID
+boatr snapshot tree SNAPSHOT_ID
+boatr snapshot pull SNAPSHOT_ID -o ./restore
+boatr snapshot pull SNAPSHOT_ID --path /home/user/project/report.txt
+boatr snapshot delete SNAPSHOT_ID --yes
+```
+
+`tree` and `pull` also accept a `bx_` sandbox ID for its latest snapshot.
+`pull` writes to a new directory named after the snapshot unless `--out` is
+given. Repeat `--path` to select multiple files or folders. Restores reject
+absolute archive entries, parent traversal, and links with absolute or parent
+targets. `snapshot delete --all ID --yes` permanently deletes all ordinary
+snapshots of one sandbox.
+
 ## Sandbox lifecycle
 
 ```sh
