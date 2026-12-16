@@ -160,6 +160,21 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## Billing and wallet
+
+```sh
+boatr billing --all
+boatr billing plan
+boatr billing portal
+boatr wallet status --org team-name
+```
+
+`billing plan TIER`, `billing extra-starts STATE` and `billing cancel` require
+`--yes` to change the plan. `wallet pay DOLLARS` returns a checkout link.
+`wallet auto-top-up DOLLARS` enables automatic charges to the saved card;
+use `off` to stop them. Run `boatr login` again to grant `billing.write`
+for changes.
+
 ## AI credentials
 
 ```sh

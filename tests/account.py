@@ -18,6 +18,26 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_billing(self):
+        self.fixture({
+            ("GET", "/orgs"): dict(type="orgs", activeWalletChosen=True, orgs=[
+                dict(id="team_1", name="acme", active=False, type="org", role="owner", memberCount=1)]),
+            ("GET", "/limits?include=features"): dict(sandboxPlanTiers=[dict(key="box_100", dollars=100)]),
+            ("POST", "/billing/checkout"): dict(url="https://example.org/checkout"),
+            ("POST", "/billing/wallet/auto-top-up"): dict(enabled=False),
+            ("GET", "/billing/wallet?teamId=team_1"): dict(balanceDollars=25),
+        })
+        self.assertEqual(self.cli("billing", "cancel").returncode, 2)
+        self.assertNotEqual(self.cli("billing", "plan", "100").returncode, 0)
+        self.assertNotEqual(self.cli("wallet", "auto-top-up", "1").returncode, 0)
+        self.assertFalse(any(method == "POST" for method, _, _ in self.api.requests))
+        result = self.cli("billing", "plan", "100", "--org", "acme", "--yes")
+        self.assertEqual(result.stdout.strip(), "https://example.org/checkout", result.stderr)
+        self.assertEqual(self.api.requests[-1][2], dict(kind="subscription", tier="box_100", teamId="team_1"))
+        self.assertIn("25", self.cli("wallet", "--org", "acme").stdout)
+        self.assertEqual(self.cli("wallet", "auto-top-up", "off").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], dict(enabled=False))
+
     def test_ai(self):
         profile = dict(id="profile1", name="main", isDefault=True, canManage=True, connected=["provider"],
                        owner=dict(id="me", kind="personal", name="Me", aiProxyEnabled=True),

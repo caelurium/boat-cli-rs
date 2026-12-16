@@ -16,6 +16,7 @@ const CLIENT_ID: &str = "boatapp_vV0v9ASFppni7ISfELj3de9X";
 const REDIRECT: &str = "http://localhost:47863/callback";
 const SCOPES: &[&str] = &[
     "account.read",
+    "billing.write",
     "sandbox.update",
     "sandbox.read",
     "sandbox.create",
@@ -255,6 +256,19 @@ pub async fn config<'a>(
         Command::Network(action) => action.scope(),
         Command::ApiKey(action) => action.scope(),
         Command::Ai(action) => action.scope(),
+        Command::Billing {
+            action:
+                None
+                | Some(
+                    crate::billing::Plan::Status
+                    | crate::billing::Plan::Subscription { tier: None, .. },
+                ),
+            ..
+        }
+        | Command::Wallet {
+            action: None | Some(crate::billing::Wallet::Status),
+        } => "account.read",
+        Command::Billing { .. } | Command::Wallet { .. } => "billing.write",
         Command::Run(job) => {
             job.check_scopes(&session.scopes)?;
             "sandbox.create"
