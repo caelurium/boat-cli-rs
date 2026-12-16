@@ -4,6 +4,7 @@ mod context;
 mod environments;
 mod files;
 mod lifecycle;
+mod network;
 mod processes;
 mod provision;
 mod push;
@@ -69,6 +70,9 @@ enum Command {
     /// Manage versioned sandbox environments.
     #[command(subcommand)]
     Env(environments::Env),
+    /// Inspect or change a sandbox network policy.
+    #[command(subcommand)]
+    Network(network::Network),
     /// List running sandboxes, or use --all for every state.
     List(lifecycle::List),
     /// Change the display name of a sandbox.
@@ -123,6 +127,8 @@ enum Command {
     /// Create a sandbox from another sandbox's snapshot.
     Fork {
         id: String,
+        #[command(flatten)]
+        network: Box<network::Policy>,
         #[arg(long)]
         wait: bool,
         #[arg(long)]
@@ -306,7 +312,8 @@ async fn main() -> Result<ExitCode> {
         }
         _ => {}
     }
-    let mut config = auth::config(&cli.command, cli.api_url.as_deref()).await?;
+    let (mut config, api) =
+        auth::config(&cli.command, cli.api_url.as_deref(), cli.org.as_deref()).await?;
     if let Some(org) = &cli.org {
         config = config.with_organization(org)?;
     }
@@ -347,6 +354,7 @@ async fn main() -> Result<ExitCode> {
         Command::Limits { all } => lifecycle::limits(&client, all, cli.json).await?,
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New(new) => new.run(&client, cli.json).await?,
+        Command::Network(action) => action.run(&client, &api, cli.json).await?,
         Command::Recover { id } => {
             let response: Value = client
                 .post_json(&["sandboxes", &id, "recover"], &json!({}))
@@ -389,6 +397,7 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Fork {
             id,
+            network,
             options,
             labels,
             wait,
@@ -404,7 +413,9 @@ async fn main() -> Result<ExitCode> {
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
             };
-            let result = client.fork_sandbox(&id, &request, None).await?;
+            let result: boat_sdk::sandbox::responses::SandboxActionResponse = client
+                .post_json(&["sandboxes", &id, "fork"], &network.apply(request)?)
+                .await?;
             if wait {
                 show(&run::ready(&client, &result.id, None).await?, cli.json);
             } else {

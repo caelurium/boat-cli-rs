@@ -101,6 +101,11 @@ class Boat(BaseHTTPRequestHandler):
             snapshotAvailable=False))
 
     def do_PUT(self):
+        if urlsplit(self.path).path == "/sandboxes/demo/network":
+            self.server.auth = self.headers.get("Authorization"), self.headers.get("X-Boat-Org")
+            self.server.policy = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.respond(network=dict(status="pending"))
+            return
         if self.path in ("/environments/env1", "/environments/env1/vars/TOKEN",
                          "/environments/env1/secret-files"):
             self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -133,6 +138,9 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/sandboxes/demo/network":
+            self.respond(network=dict(status="enforced", **self.server.policy))
+            return
         if url.path == "/sandboxes/copy":
             self.respond(type="info",sandbox=dict(id="copy", name="copy", state="ready",
                          desktopAvailable=False, snapshotAvailable=False))
@@ -401,6 +409,19 @@ class CLI(unittest.TestCase):
         self.assertNotIn("refresh-value", result.stderr)
         path.chmod(0o644)
         self.assertIn("private session", self.cli("status").stderr)
+
+    def test_network(self):
+        result = self.cli("network", "set", "demo", "--org", "team", "--add-allow-from", "me",
+                          "--clear-https-allow", "--wait", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.auth, ("Bearer test", "team"))
+        self.assertEqual(self.api.policy, dict(inbound="boat-only", inboundAllowAdd=["me"], httpsAllow=[]))
+        self.assertEqual(json.loads(result.stdout)["network"]["status"], "enforced")
+        self.assertNotEqual(self.cli("network", "set", "demo", "allow").returncode, 0)
+        self.assertNotEqual(self.cli("network", "set", "demo", "open", "--allow", "foo").returncode, 0)
+        result = self.cli("new", "--network", "allow", "--allow", "example.org")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.creation, {"network": dict(mode="allow", allow=["example.org"])})
 
     def test_provision(self):
         path = Path(self.env["HOME"]) / "setup"

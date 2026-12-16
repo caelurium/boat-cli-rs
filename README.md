@@ -123,6 +123,23 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## Network policies
+
+```sh
+boatr new --network allow --allow github.com --allow '*.githubusercontent.com'
+boatr network get ID
+boatr network set ID deny --wait
+boatr network set ID --inbound boat-only --allow-from me
+boatr network set ID --add-https-allow-from me
+boatr network set ID environment
+```
+
+`new` and `fork` accept network settings at provisioning time. `network set`
+keeps omitted settings. `--allow-from` and `--https-allow-from` replace lists;
+use their `--add-` variants to append. `boat-only` restricts direct access,
+including SSH. Check the enforcement status before relying on a policy.
+Run `boatr login` again to grant `network.write` for changes.
+
 ## SSH
 
 `ssh`, `scp` and `forward` use OpenSSH on macOS and Linux. On first use,
