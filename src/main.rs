@@ -7,6 +7,7 @@ mod billing;
 mod context;
 mod environments;
 mod files;
+mod integrations;
 mod lifecycle;
 mod network;
 mod org;
@@ -67,6 +68,14 @@ enum Command {
     /// Create scoped API keys and manage their lifecycle.
     #[command(subcommand)]
     ApiKey(api_keys::Action),
+    /// Register and manage sandbox lifecycle webhooks.
+    #[command(subcommand)]
+    Webhook(integrations::Webhook),
+    /// Show or configure OpenTelemetry export.
+    Telemetry {
+        #[command(subcommand)]
+        action: Option<integrations::Telemetry>,
+    },
     /// Manage AI credentials, provider accounts, usage and the proxy.
     #[command(subcommand)]
     Ai(ai::Action),
@@ -405,6 +414,8 @@ async fn main() -> Result<ExitCode> {
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
+        Command::Webhook(action) => action.run(&api, cli.json).await?,
+        Command::Telemetry { action } => integrations::telemetry(action, &api, cli.json).await?,
         Command::Billing { action, all } => {
             billing::run(
                 &client,
