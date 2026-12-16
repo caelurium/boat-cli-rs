@@ -1,4 +1,5 @@
 mod files;
+mod push;
 mod ssh;
 
 use std::{env, io, process::ExitCode};
@@ -118,6 +119,16 @@ enum Command {
         id: String,
         #[command(flatten)]
         ports: ssh::Ports,
+        #[command(flatten)]
+        connection: ssh::Connection,
+    },
+    /// Copy a directory over SSH, respecting Git ignore rules.
+    Push {
+        id: String,
+        dir: std::path::PathBuf,
+        /// Destination directory (default: /home/user/<directory name>).
+        #[arg(long)]
+        to: Option<String>,
         #[command(flatten)]
         connection: ssh::Connection,
     },
@@ -391,6 +402,14 @@ async fn main() -> Result<ExitCode> {
             let mut ssh = connection.prepare(&client, &id, "ssh").await?;
             ports.apply(&mut ssh);
             return ssh::replace(ssh);
+        }
+        Command::Push {
+            id,
+            dir,
+            to,
+            connection,
+        } => {
+            push::run(&client, &id, dir, to, connection, cli.json).await?;
         }
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Completions { .. } => unreachable!(),
