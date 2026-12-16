@@ -194,7 +194,8 @@ fn print_event(
         )?;
     }
     write!(out, "{}", text.strip_prefix(previous).unwrap_or(text))?;
-    if (!partial || !reply) && (!reply || !text.is_empty()) && !text.ends_with('\n') {
+    let complete_line = !reply || (!partial && !text.is_empty());
+    if complete_line && !text.ends_with('\n') {
         writeln!(out)?;
     }
     Ok(())
