@@ -9,6 +9,12 @@ use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum Env {
+    /// Seal environment contents to key-owned sandboxes via BOATR_KEY_HELPER.
+    Push {
+        name: String,
+        #[arg(value_parser=crate::context::resolve)]
+        sandboxes: Vec<String>,
+    },
     /// List environments and their versions.
     List,
     /// Show settings, repositories and secret names without values.
@@ -140,6 +146,7 @@ impl Env {
         json: bool,
     ) -> Result<()> {
         let name = match &self {
+            Self::Push { .. } => unreachable!(),
             Self::List => {
                 let result = client.environments(org).await?;
                 output::list(&result.environments, json);
@@ -185,7 +192,7 @@ impl Env {
             .with_context(|| format!("environment {name:?} not found"))?;
         let id = &env.id;
         let change = match self {
-            Self::List | Self::New { .. } => unreachable!(),
+            Self::List | Self::New { .. } | Self::Push { .. } => unreachable!(),
             Self::Info { .. } => return output::info(&env, json),
             Self::Rename { new_name, .. } => {
                 let body = UpdateSandboxEnvironmentRequest {

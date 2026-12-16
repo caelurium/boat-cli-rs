@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler
 
 
@@ -18,6 +19,27 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_customer_keys(self):
+        self.fixture({
+            ("GET", "/account/key"): dict(key=dict(recipient="age1demo", fingerprint="abc")),
+            ("DELETE", "/account/key/passkeys/p1"): dict(success=True),
+        })
+        self.assertEqual(json.loads(self.cli("key", "public", "--json").stdout)["recipient"], "age1demo")
+        self.assertEqual(self.cli("key", "remove-passkey", "p1").returncode, 0)
+        self.assertEqual(self.cli("key", "forget", "--yes").returncode, 2)
+        self.assertIn("BOATR_KEY_HELPER", self.cli("key", "create").stderr)
+        helper = Path(self.env["HOME"]) / "helper"
+        helper.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 17\n')
+        helper.chmod(0o700)
+        self.env.update(BOATR_KEY_HELPER=str(helper), BOATR_CURRENT="demo")
+        result = self.cli("key", "send", "current", "--key-file", "my key")
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stdout.splitlines(), ["--no-update", "--key-file", "my key", "--api-url",
+                                                      self.env["BOAT_API_URL"], "key", "send", "demo"])
+        self.assertEqual(self.cli("env", "push", "dev", "current").stdout.splitlines()[-3:], ["push", "dev", "demo"])
+        self.assertEqual(self.cli("ai", "push", "current").stdout.splitlines()[-3:], ["ai", "push", "demo"])
+        self.assertEqual(len(self.api.requests), 2)
+
     def test_org_admin(self):
         self.fixture({
             ("GET", "/orgs"): dict(type="orgs", activeWalletChosen=True, orgs=[

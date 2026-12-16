@@ -262,6 +262,7 @@ pub async fn config<'a>(
         Command::Network(action) => action.scope(),
         Command::ApiKey(action) => action.scope(),
         Command::Ai(action) => action.scope(),
+        Command::Key(_) => "account.admin",
         Command::Ci(ci) => ci.scope(),
         Command::App(_) | Command::Webhook(_) | Command::Telemetry { .. } => "account.admin",
         Command::Billing {

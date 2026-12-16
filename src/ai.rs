@@ -12,6 +12,13 @@ use std::io::{self, IsTerminal};
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// Seal local provider keys to key-owned sandboxes via BOATR_KEY_HELPER.
+    Push {
+        #[arg(required=true,value_parser=resolve)]
+        sandboxes: Vec<String>,
+        #[arg(long)]
+        codex_auth: Option<std::path::PathBuf>,
+    },
     /// Show credentials by profile, without their values.
     Profiles,
     #[command(subcommand)]
@@ -355,6 +362,7 @@ impl Action {
                     .collect(),
             ),
             Self::Profile(action) => action.run(c, org).await?,
+            Self::Push { .. } => unreachable!(),
             Self::Proxy { state } => {
                 let p = match state {
                     Some(s) => {
