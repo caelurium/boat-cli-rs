@@ -3,6 +3,7 @@ mod agents;
 mod ai;
 mod api_keys;
 mod auth;
+mod billing;
 mod context;
 mod environments;
 mod files;
@@ -69,6 +70,18 @@ enum Command {
     /// Manage AI credentials, provider accounts, usage and the proxy.
     #[command(subcommand)]
     Ai(ai::Action),
+    /// Show plan details or manage a subscription.
+    Billing {
+        #[arg(long)]
+        all: bool,
+        #[command(subcommand)]
+        action: Option<billing::Plan>,
+    },
+    /// Inspect the wallet or manage top-ups.
+    Wallet {
+        #[command(subcommand)]
+        action: Option<billing::Wallet>,
+    },
     /// Set the default sandbox, show it with no ID, or forget it with --clear.
     #[command(visible_alias = "current")]
     Use {
@@ -392,6 +405,28 @@ async fn main() -> Result<ExitCode> {
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
+        Command::Billing { action, all } => {
+            billing::run(
+                &client,
+                &api,
+                cli.org.as_deref(),
+                action.unwrap_or(billing::Plan::Status),
+                all,
+                cli.json,
+            )
+            .await?
+        }
+        Command::Wallet { action } => {
+            billing::run(
+                &client,
+                &api,
+                cli.org.as_deref(),
+                billing::Plan::Wallet(action.unwrap_or(billing::Wallet::Status)),
+                false,
+                cli.json,
+            )
+            .await?
+        }
         Command::ApiKey(action) => action.run(&client, cli.json).await?,
         Command::Ai(action) => {
             action

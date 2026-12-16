@@ -29,7 +29,7 @@ pub enum Org {
     },
 }
 
-fn select(wallets: &[Wallet], scope: Option<&str>) -> Result<String> {
+pub fn select(wallets: &[Wallet], scope: Option<&str>) -> Result<String> {
     let mut matches = wallets.iter().filter(|w| match scope {
         None => w.active,
         Some("personal") => w.kind == "personal",
