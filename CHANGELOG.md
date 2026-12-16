@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/caelurium/boat-cli-rs/compare/v0.9.0...v0.10.0) (2026-12-16)
+
+
+### Features
+
+* **keys:** replace the Boat CLI helper with native SDK key workflows ([#42](https://github.com/caelurium/boat-cli-rs/issues/42)) ([dbfd949](https://github.com/caelurium/boat-cli-rs/commit/dbfd9495a598d01534dac690fa7f84730979dadd))
+
 ## [0.9.0](https://github.com/caelurium/boat-cli-rs/compare/v0.8.0...v0.9.0) (2026-12-16)
 
 
