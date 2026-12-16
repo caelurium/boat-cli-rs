@@ -1,5 +1,6 @@
 mod access;
 mod agents;
+mod api_keys;
 mod auth;
 mod context;
 mod environments;
@@ -61,6 +62,9 @@ enum Command {
     Logout,
     /// Show the active authentication method and granted OAuth scopes.
     Status,
+    /// Create scoped API keys and manage their lifecycle.
+    #[command(subcommand)]
+    ApiKey(api_keys::Action),
     /// Set the default sandbox, show it with no ID, or forget it with --clear.
     #[command(visible_alias = "current")]
     Use {
@@ -384,6 +388,7 @@ async fn main() -> Result<ExitCode> {
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
+        Command::ApiKey(action) => action.run(&client, cli.json).await?,
         Command::Org { action } => {
             action
                 .unwrap_or(org::Org::Status)

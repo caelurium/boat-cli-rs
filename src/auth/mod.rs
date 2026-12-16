@@ -214,6 +214,7 @@ pub async fn config<'a>(
             "sandbox.update"
         }
         Command::Network(action) => action.scope(),
+        Command::ApiKey(action) => action.scope(),
         Command::Run(job) => {
             job.check_scopes(&session.scopes)?;
             "sandbox.create"
@@ -245,6 +246,10 @@ pub async fn config<'a>(
             unreachable!()
         }
     };
+    ensure!(
+        scope != "account.admin",
+        "this operation requires BOAT_API_KEY with account.admin; OAuth cannot grant it"
+    );
     ensure!(
         session
             .scopes

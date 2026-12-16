@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import paramiko
+from account import AccountTests
 
 
 class Boat(BaseHTTPRequestHandler):
@@ -346,7 +347,7 @@ class Sandbox(paramiko.ServerInterface):
         return True
 
 
-class CLI(unittest.TestCase):
+class CLI(AccountTests, unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
