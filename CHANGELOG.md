@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.9.0](https://github.com/caelurium/boat-cli-rs/compare/v0.8.0...v0.9.0) (2026-12-16)
+
+
+### Features
+
+* **ai:** manage credential profiles, provider accounts and proxy access ([#32](https://github.com/caelurium/boat-cli-rs/issues/32)) ([651fe54](https://github.com/caelurium/boat-cli-rs/commit/651fe54f97dd2c7ae60e97f623ac14f4ca191585))
+* **api-key:** manage scoped keys and inspect usage ([#30](https://github.com/caelurium/boat-cli-rs/issues/30)) ([e82bc57](https://github.com/caelurium/boat-cli-rs/commit/e82bc5749527b360cca417fbd57752e6106542bc))
+* **app:** manage OAuth clients and product connections ([#35](https://github.com/caelurium/boat-cli-rs/issues/35)) ([cf544a7](https://github.com/caelurium/boat-cli-rs/commit/cf544a72ba431e006275c73a0b82a081f25629c0))
+* **billing:** inspect plans and manage wallet settings ([#33](https://github.com/caelurium/boat-cli-rs/issues/33)) ([3568210](https://github.com/caelurium/boat-cli-rs/commit/35682102011e488c0058b51ded3b8d57970fdd8e))
+* **ci:** inspect GitHub jobs and manage Boat runners ([#36](https://github.com/caelurium/boat-cli-rs/issues/36)) ([da5bf32](https://github.com/caelurium/boat-cli-rs/commit/da5bf320b85b5dc27ce7d0c2d3fabd798f107886))
+* **compliance:** manage agreements, subprocessors and retention ([#40](https://github.com/caelurium/boat-cli-rs/issues/40)) ([b7307f1](https://github.com/caelurium/boat-cli-rs/commit/b7307f18763d6c9e4b841fbcf64f16a9ace6cde0))
+* **integrations:** manage webhooks and telemetry exports ([#34](https://github.com/caelurium/boat-cli-rs/issues/34)) ([9cff449](https://github.com/caelurium/boat-cli-rs/commit/9cff449fbf899d32f351f6153b2b99c6e769e4c4))
+* **key:** inspect customer keys and support sealed operations via Boat ([#39](https://github.com/caelurium/boat-cli-rs/issues/39)) ([761bea2](https://github.com/caelurium/boat-cli-rs/commit/761bea2490072bba5caeb0bdf0d2ce1e349e602c))
+* **org:** transfer ownership, migrate billing and delete organizations ([#38](https://github.com/caelurium/boat-cli-rs/issues/38)) ([ed571cf](https://github.com/caelurium/boat-cli-rs/commit/ed571cf8d3b2b4209b133f17a55dd7367eb0b225))
+* **sandbox:** extend restore options and environment policies ([#37](https://github.com/caelurium/boat-cli-rs/issues/37)) ([3153c43](https://github.com/caelurium/boat-cli-rs/commit/3153c43a89451ba7bdb82ee11bc8daa52c026c8d))
+
+
+### Bug Fixes
+
+* **cli:** restore access commands and complete profile and status filters ([#41](https://github.com/caelurium/boat-cli-rs/issues/41)) ([4868ffa](https://github.com/caelurium/boat-cli-rs/commit/4868ffaeaf5ba061d417912cbf1b30d3225f5928))
+
 ## [0.8.0](https://github.com/caelurium/boat-cli-rs/compare/v0.7.0...v0.8.0) (2026-12-16)
 
 
