@@ -1,5 +1,6 @@
 """Local integration tests: uv run --with paramiko python tests/cli.py"""
 
+import base64
 import io
 import json
 import os
@@ -19,6 +20,13 @@ import paramiko
 
 
 class Boat(BaseHTTPRequestHandler):
+    def frames(self, *frames):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.end_headers()
+        for frame in frames:
+            self.wfile.write(json.dumps(frame).encode() + b"\n")
+
     def respond(self, **body):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -35,8 +43,15 @@ class Boat(BaseHTTPRequestHandler):
         elif self.path == "/environments/env1/upgrade":
             self.respond(success=True, upgraded=1, failed=1)
         elif self.path == "/sandboxes/demo/commands":
-            self.respond(type="command", success=False, stdout="out", stderr="err",
-                         exitCode=42, timedOut=False)
+            self.server.starts = getattr(self.server, "starts", 0) + 1
+            if self.server.body.get("stream"):
+                self.frames(*self.server.frames)
+            elif self.server.body.get("detached"):
+                self.respond(type="started", success=True, processId=7, pid=512,
+                             commandId="cmd_a", command="job", startedAt="2026-01-01T00:00:00Z")
+            else:
+                self.respond(type="command", success=False, stdout="out", stderr="err",
+                             exitCode=42, timedOut=False)
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
         elif self.path == "/saved-snapshots":
@@ -68,7 +83,9 @@ class Boat(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
-        if self.path == "/saved-snapshots/dev":
+        if self.path == "/sandboxes/demo/commands/7":
+            self.respond(type="stopped", processId=7, running=False, signaled=True)
+        elif self.path == "/saved-snapshots/dev":
             self.respond(type="snapshot.deleted", name="dev", status="deleted")
         elif (self.path == "/snapshots/snap1"
               and self.headers.get("X-Ascii-Confirm-Delete") == "snap1"):
@@ -81,6 +98,43 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/sandboxes/demo/processes":
+            self.respond(type="processes", live=False, sampledAt="2026-01-01T00:00:00Z",
+                         total=1, processes=[dict(pid=512, command="job", memoryMB=12.5)])
+            return
+        if url.path == "/sandboxes/demo/commands/7":
+            self.respond(type="status", success=True, processId=7, pid=512, status="running",
+                         running=True, stdout="recent", stderr="warning")
+            return
+        if url.path == "/sandboxes/demo/commands/7/stream":
+            if query == {"stdoutOffset": ["0"], "stderrOffset": ["0"]}:
+                self.frames(dict(type="attached", processId=7, stdoutOffset=0, stderrOffset=0),
+                            dict(type="stdout", data="one"), dict(type="stderr", data="!"),
+                            dict(type="reconnect", stdoutOffset=3, stderrOffset=1))
+            elif query == {"stdoutOffset": ["3"], "stderrOffset": ["1"]}:
+                self.frames(dict(type="heartbeat"), dict(type="stdout", data="two"),
+                            dict(type="exit", status="exited", exitCode=23))
+            else:
+                self.send_error(400)
+            return
+        if url.path == "/sandboxes/demo/command-history":
+            self.server.query = query
+            self.respond(type="history", nextCursor="more", commands=[dict(
+                commandId="cmd_a", sandboxId="demo", command="job", mode="detached",
+                status="exited", processId=7, exitCode=23, stdoutBytes=6, stderrBytes=1,
+                outputTruncated=False, startedAt="2026-01-01T00:00:00Z")])
+            return
+        if url.path == "/sandboxes/demo/command-history/cmd_a/logs":
+            offset = int(query["offset"][0])
+            channel = query["stream"][0]
+            encoding = query["encoding"][0]
+            data = ("err" if channel == "stderr" else "🍐").encode()
+            chunk = data[offset:offset+2] if encoding == "base64" else data[offset:]
+            end = offset + len(chunk)
+            self.respond(type="logs", commandId="cmd_a", stream=channel, offset=offset,
+                         nextOffset=end, size=len(data), encoding=encoding, done=end == len(data),
+                         data=base64.b64encode(chunk).decode() if encoding == "base64" else chunk.decode())
+            return
         if url.path == "/environments":
             if query.get("org", [None])[0] != self.headers.get("X-Boat-Org"):
                 return self.send_error(400)
@@ -248,6 +302,54 @@ class CLI(unittest.TestCase):
         result = self.cli("exec", "demo", "printf", "%s", "two words")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (42, "out", "err"))
         self.assertEqual(shlex.split(self.api.body["command"]), ["printf", "%s", "two words"])
+
+    def test_stream_channels_and_exit(self):
+        self.api.frames = [dict(type="started", commandId="cmd_a"), dict(type="stdout", data="out"),
+                           dict(type="stderr", data="err"), dict(type="exit", exitCode=19, success=False)]
+        result = self.cli("exec", "demo", "--stream", "job")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (19, "out", "err"))
+        self.api.frames[-1]["timedOut"] = True
+        result = self.cli("exec", "demo", "--json", "--stream", "job")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        frames = [json.loads(line) for line in result.stdout.splitlines()]
+        self.assertEqual([f["type"] for f in frames], ["started", "stdout", "stderr", "exit"])
+        self.assertTrue(frames[-1]["timedOut"])
+
+    def test_interrupted_stream_never_restarts(self):
+        self.api.frames = [dict(type="stdout", data="partial")]
+        result = self.cli("exec", "demo", "--stream", "job")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "partial")
+        self.assertEqual(self.api.starts, 1)
+
+    def test_detached_lifecycle(self):
+        start = self.cli("exec", "demo", "--detach", "job")
+        self.assertEqual(start.stdout.strip(), "7", start.stderr)
+        status = self.cli("exec", "demo", "--status", "7", "--json")
+        self.assertEqual(json.loads(status.stdout)["stdout"], "recent")
+        result = self.cli("exec", "demo", "--attach", "7")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (23, "onetwo", "!"))
+        stopped = self.cli("exec", "demo", "--kill", "7", "--json")
+        self.assertTrue(json.loads(stopped.stdout)["signaled"])
+
+    def test_unlimited_command_starts_only_once(self):
+        result = self.cli("exec", "--timeout", "0", "demo", "job")
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(result.stdout, "onetwo")
+        self.assertEqual(self.api.starts, 1)
+        self.assertNotIn("timeoutSeconds", self.api.body)
+
+    def test_process_sample_and_history(self):
+        result = self.cli("ps", "demo")
+        self.assertIn("Last stored sample", result.stderr)
+        self.assertIn("512", result.stdout)
+        result = self.cli("history", "demo", "--limit", "5", "--mode", "commands", "--json")
+        self.assertEqual(json.loads(result.stdout)["commands"][0]["commandId"], "cmd_a")
+        self.assertEqual(self.api.query, {"limit": ["5"], "mode": ["commands"]})
+        result = self.cli("history", "demo", "cmd_a")
+        self.assertEqual(result.stdout, "🍐", result.stderr)
+        result = self.cli("history", "demo", "cmd_a", "--stderr", "--follow")
+        self.assertEqual(result.stdout, "err", result.stderr)
 
     def test_list(self):
         result = self.cli("list", "--json")
