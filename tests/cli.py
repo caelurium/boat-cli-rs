@@ -30,6 +30,10 @@ class Boat(BaseHTTPRequestHandler):
         if self.path == "/sandboxes/demo/sshkey":
             self.respond(type="sshKey", sshUser="user", hostKey=self.server.host_key,
                          sshEndpoint=self.server.endpoint)
+        elif self.path == "/environments/env1/repos?org=team":
+            self.respond(success=True, versionNumber=3)
+        elif self.path == "/environments/env1/upgrade":
+            self.respond(success=True, upgraded=1, failed=1)
         elif self.path == "/sandboxes/demo/commands":
             self.respond(type="command", success=False, stdout="out", stderr="err",
                          exitCode=42, timedOut=False)
@@ -52,6 +56,11 @@ class Boat(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_PUT(self):
+        if self.path in ("/environments/env1", "/environments/env1/vars/TOKEN",
+                         "/environments/env1/secret-files"):
+            self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.respond(success=True, versionNumber=2)
+            return
         if self.path != "/blob?secret=private-token" or "Authorization" in self.headers:
             return self.send_error(403)
         self.server.blob = self.rfile.read(int(self.headers["Content-Length"]))
@@ -72,6 +81,28 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/environments":
+            if query.get("org", [None])[0] != self.headers.get("X-Boat-Org"):
+                return self.send_error(400)
+            self.respond(environments=[dict(
+                id="env1", name="dev", isDefault=True, latestVersionNumber=1,
+                safeForThirdParties=True, passGithub=False, passSecrets=False,
+                passSandboxCredentials=False, passAgentsCredentials=False,
+                envContents=getattr(self.server, "dotenv", 'TOKEN="private-value\\nsecond"\nMODE=dev'),
+                secretFiles=[dict(path=".secret", contents="private-file")],
+                selectedRepositories=[dict(fullName="org/app", baseBranch="main",
+                                           databaseId="db1", setupScript="private-setup")],
+                versions=[dict(id="v1", versionNumber=1, sandboxCount=2,
+                               createdAt="2026-01-01T00:00:00Z")])])
+            return
+        if url.path == "/repos" and query.get("q") == ["org/app"]:
+            more = query.get("cursor") != ["page2"]
+            repo = dict(fullName="org/app-extra" if more else "org/app",
+                        databaseId="db0" if more else "db1", id=123)
+            self.respond(type="repos", environmentId="env1", selectedRepositories=[],
+                         installations=[dict(repositories=[repo])],
+                         pageInfo=dict(limit=1, hasMore=more, nextCursor="page2"))
+            return
         if url.path == "/sandboxes/bx_demo/snapshots":
             more = "cursor" not in query
             self.respond(type="snapshots", snapshots=[dict(id="first" if more else "second",
@@ -147,9 +178,46 @@ class CLI(unittest.TestCase):
         self.env = dict(HOME=home.name, PATH=os.environ["PATH"], BOAT_API_KEY="test",
                         BOAT_API_URL=f"http://127.0.0.1:{self.api.server_port}")
 
-    def cli(self, *args, timeout=10):
+    def cli(self, *args, timeout=10, input=None):
         return subprocess.run(["target/debug/boatr", *args], env=self.env, timeout=timeout,
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                              input=input, stdin=subprocess.DEVNULL if input is None else None,
+                              capture_output=True, text=True)
+
+    def test_env_redaction(self):
+        for flags in ([], ["--json"]):
+            result = self.cli("env", "info", "dev", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("TOKEN", result.stdout)
+            self.assertIn(".secret", result.stdout)
+            self.assertNotIn("private-", result.stdout + result.stderr)
+        self.api.dotenv = 'TOKEN="private-unclosed'
+        result = self.cli("env", "info", "dev", "--json")
+        self.assertNotIn("private-unclosed", result.stderr + result.stdout)
+
+    def test_env_single_item_writes(self):
+        for args, body in [
+            (["set-var", "dev", "TOKEN=-"], {"value": "private-value="}),
+            (["set-file", "dev", ".secret"], {"path": ".secret", "contents": "private-value=\n"}),
+        ]:
+            result = self.cli("env", *args, "--json", input="private-value=\n")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.api.body, body)
+            self.assertNotIn("private-", result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["versionNumber"], 2)
+        result = self.cli("env", "set", "dev", "--github", "false", "--credential-profile", "default")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"passGithub": False, "credentialProfileId": None})
+
+    def test_env_repo_pagination(self):
+        result = self.cli("env", "add-repo", "dev", "org/app", "--org", "team", "--branch", "trunk")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"repositoryId": "db1", "baseBranch": "trunk"})
+
+    def test_env_partial_upgrade(self):
+        result = self.cli("env", "upgrade", "dev", "--sandbox", "one", "--sandbox", "two", "--json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.api.body, {"agentIds": ["one", "two"]})
+        self.assertEqual(json.loads(result.stdout)["failed"], 1)
 
     def test_oauth_session(self):
         config = Path(self.env["HOME"]) / "config"

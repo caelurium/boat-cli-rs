@@ -27,6 +27,8 @@ const SCOPES: &[&str] = &[
     "file.write",
     "snapshot.read",
     "snapshot.write",
+    "environment.read",
+    "environment.write",
 ];
 
 async fn oauth() -> Result<BoatOAuth> {
@@ -138,6 +140,15 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         })
         .await?;
     let scope = match command {
+        Command::Env(env) => {
+            if env.needs_lookup() {
+                ensure!(
+                    session.scopes.iter().any(|s| s == "environment.read"),
+                    "Boat login lacks environment.read; run boatr login to resolve environment names"
+                );
+            }
+            env.scope()
+        }
         Command::List { .. } | Command::Info { .. } => "sandbox.read",
         Command::New { .. } => "sandbox.create",
         Command::Stop { .. } => "sandbox.stop",
