@@ -4,7 +4,7 @@ mod store;
 use std::{env, time::Duration};
 
 use anyhow::{Context, Result, ensure};
-use boat_sdk::{Config, oauth::BoatOAuth};
+use boat_sdk::{Config, SecretString, oauth::BoatOAuth};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -25,6 +25,7 @@ const SCOPES: &[&str] = &[
     "sandbox.delete",
     "ssh",
     "host",
+    "network.write",
     "desktop",
     "exec",
     "agent.prompt",
@@ -120,13 +121,64 @@ pub fn status(json: bool) -> Result<()> {
     Ok(())
 }
 
-pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
+// SDK 0.7 exposes generic GET/POST only. Use the same validated credentials
+// for the remaining verbs, and never follow a redirect with them.
+pub struct Api<'a> {
+    base: &'a str,
+    org: Option<&'a str>,
+    token: SecretString,
+}
+
+impl Api<'_> {
+    pub fn request(
+        &self,
+        method: reqwest::Method,
+        path: &[&str],
+    ) -> Result<reqwest::RequestBuilder> {
+        let mut url = reqwest::Url::parse(self.base)?;
+        // Membership management lives on the CLI API, outside public v1.
+        if path.first() == Some(&"teams")
+            && self.base.trim_end_matches('/') == "https://boat.dev/api/v1"
+        {
+            url.set_path("/api/boat");
+        }
+        ensure!(
+            path.iter().all(|s| !matches!(*s, "" | "." | "..")),
+            "invalid API path"
+        );
+        url.path_segments_mut()
+            .map_err(|_| anyhow::anyhow!("invalid API root"))?
+            .pop_if_empty()
+            .extend(path);
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        let mut request = http
+            .request(method, url)
+            .bearer_auth(self.token.expose_secret());
+        if let Some(org) = self.org {
+            request = request.header("X-Boat-Org", org);
+        }
+        Ok(request)
+    }
+}
+
+pub async fn config<'a>(
+    command: &Command,
+    url: Option<&'a str>,
+    org: Option<&'a str>,
+) -> Result<(Config, Api<'a>)> {
+    let base = url.unwrap_or("https://boat.dev/api/v1");
     if let Some(key) = api_key()? {
-        let config = Config::new(&key)?;
-        return Ok(match url {
-            Some(base) => config.with_base_url(base)?,
-            None => config,
-        });
+        return Ok((
+            Config::new(&key)?.with_base_url(base)?,
+            Api {
+                base,
+                org,
+                token: SecretString::new(key),
+            },
+        ));
     }
     ensure!(
         url.is_none_or(|base| base.trim_end_matches('/') == "https://boat.dev/api/v1"),
@@ -156,8 +208,16 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         }
         Command::List(_) | Command::Info { .. } | Command::Usage { .. } => "sandbox.read",
         Command::Rename { .. } | Command::Extend { .. } => "sandbox.update",
-        Command::Limits { .. } => "account.read",
-        Command::New { .. } => "sandbox.create",
+        Command::Limits { .. } | Command::Org { .. } => "account.read",
+        Command::New(_) => "sandbox.create",
+        Command::Recover { .. } | Command::Share { .. } | Command::Unshare { .. } => {
+            "sandbox.update"
+        }
+        Command::Network(action) => action.scope(),
+        Command::Run(job) => {
+            job.check_scopes(&session.scopes)?;
+            "sandbox.create"
+        }
         Command::Stop { .. } => "sandbox.stop",
         Command::Resume { .. } => "sandbox.resume",
         Command::Fork { .. } => "sandbox.fork",
@@ -177,7 +237,11 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         Command::Files(_) => "file.write",
         Command::Snapshots(_) => "snapshot.read",
         Command::Snapshot(snapshot) => snapshot.scope(),
-        Command::Login { .. } | Command::Logout | Command::Status | Command::Completions { .. } => {
+        Command::Use { .. }
+        | Command::Login { .. }
+        | Command::Logout
+        | Command::Status
+        | Command::Completions { .. } => {
             unreachable!()
         }
     };
@@ -194,7 +258,12 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
             "Boat login lacks sandbox.read; run boatr login to follow replies or use --detach"
         );
     }
-    Ok(Config::from_access_token(
-        session.access_token.expose_secret(),
-    )?)
+    Ok((
+        Config::from_access_token(session.access_token.expose_secret())?,
+        Api {
+            base,
+            org,
+            token: session.access_token,
+        },
+    ))
 }

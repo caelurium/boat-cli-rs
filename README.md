@@ -66,7 +66,28 @@ Existing OAuth users can run `boatr login` again to grant `agent.prompt`
 for prompting, steering and interrupting. Grant `sandbox.read` to follow
 replies and inspect history.
 
+## Sandbox context
+
+`boatr use ID` saves a default sandbox across shells. `boatr current` shows
+the effective ID and `boatr use --clear` removes the saved choice. Set
+`BOATR_CURRENT` for a shell-only override. Inside a sandbox, `self` uses
+`BOAT_SANDBOX_ID`, also the fallback when no selection exists.
+
+Use `boatr ssh`, `boatr info` or `boatr ps` without an ID, or pass `current`
+explicitly, e.g. `boatr exec current pwd`. Deletion requires an explicit target.
+
 ## Commands and processes
+
+```sh
+boatr run --push . -- cargo test
+boatr run --from dev --timeout 120 --keep -- 'pwd && ls'
+```
+
+`run` creates a sandbox, waits for readiness, optionally uploads a directory
+and streams one command. It requests deletion even on failure or Ctrl-C
+during execution unless you pass `--keep`. It returns the remote exit code
+and reports list-price usage when available. The command timeout defaults
+to unlimited; `--ttl` sets the sandbox lifetime separately.
 
 ```sh
 boatr exec ID --stream 'cargo test'
@@ -135,6 +156,23 @@ service bound to loopback, or `--public` to allow access without a token.
 Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
+
+## Network policies
+
+```sh
+boatr new --network allow --allow github.com --allow '*.githubusercontent.com'
+boatr network get ID
+boatr network set ID deny --wait
+boatr network set ID --inbound boat-only --allow-from me
+boatr network set ID --add-https-allow-from me
+boatr network set ID environment
+```
+
+`new` and `fork` accept network settings at provisioning time. `network set`
+keeps omitted settings. `--allow-from` and `--https-allow-from` replace lists;
+use their `--add-` variants to append. `boat-only` restricts direct access,
+including SSH. Check the enforcement status before relying on a policy.
+Run `boatr login` again to grant `network.write` for changes.
 
 ## SSH
 
@@ -209,6 +247,40 @@ Configuration changes create new versions. Apply the latest to a single
 sandbox with `boatr env upgrade dev --sandbox ID`, or omit `--sandbox` to
 upgrade every sandbox using that environment.
 
+## Organizations
+
+```sh
+boatr org list
+boatr org status
+boatr org switch team-name
+boatr org members --org team-name
+boatr org invite teammate@example.org --org team-name
+boatr org default-visibility private --org team-name
+boatr org switch personal
+```
+
+`org switch` changes the account-wide billing default. Use `--org` or
+`BOAT_ORG` to override it for a command or shell. `org create NAME` creates
+a shared organization. Membership and settings changes require appropriate
+organization permissions. Team administration uses Boat's CLI endpoints;
+use an admin API key if your OAuth grant does not permit those actions.
+
+## Sharing
+
+`boatr share ID` grants access to the paying organization's members. Boat
+permanently removes personal credentials and may require a stop and resume.
+`boatr unshare ID` makes the sandbox private again.
+
+```sh
+boatr snapshot share dev
+boatr snapshot shares dev
+boatr snapshot unshare dev shr_example
+```
+
+The first command prints a code once. Anyone with it can use `boatr new
+--from CODE`. Revoke by share ID to prevent future deployments. Existing
+copies remain.
+
 ## Snapshots
 
 Save a reusable snapshot under a name, check its status, then create a
@@ -253,7 +325,18 @@ boatr fork ID
 boatr delete ID --yes
 ```
 
-These commands report the requested operation without waiting for it to finish.
+Use `--wait` on `new`, `fork` or `resume` to wait for readiness. Otherwise
+these commands report the requested operation without waiting. `--fail-fast`
+requires immediate capacity. Pass `-e KEY=VALUE` to override variables.
+
+```sh
+boatr new --file config=./config --setup-file setup.sh --host 3000 --wait
+boatr new --count 3 --no-monitoring --no-snapshots
+boatr recover ID
+```
+
+`recover` starts recovery of an unreachable sandbox. If its machine is
+gone, Boat restores the last snapshot and later writes may be lost.
 Use `boatr info ID` to check state. Deletion permanently removes the sandbox and snapshots.
 
 `extend` sets the **remaining** lifetime from now. Use `--hours` for whole

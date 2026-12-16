@@ -1,4 +1,6 @@
 mod pull;
+mod sharing;
+pub use sharing::visibility;
 
 use std::{collections::HashSet, path::PathBuf};
 
@@ -100,6 +102,12 @@ pub struct Snapshot {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Issue a one-time-visible code for deploying this saved snapshot.
+    Share { name: String },
+    /// Show share IDs, prefixes, usage and revocation status.
+    Shares { name: String },
+    /// Revoke a share ID without removing existing copies.
+    Unshare { name: String, share_id: String },
     /// List reusable named snapshots or inspect one by name.
     Saved { name: Option<String> },
     /// Show a sandbox's most recent filesystem snapshot.
@@ -168,17 +176,28 @@ fn print_saved(s: &SavedSnapshot, json: bool) {
 impl Snapshot {
     pub fn scope(&self) -> &'static str {
         match self.action {
-            None | Some(Action::Rm { .. } | Action::Delete { .. }) => "snapshot.write",
+            None
+            | Some(
+                Action::Share { .. }
+                | Action::Unshare { .. }
+                | Action::Rm { .. }
+                | Action::Delete { .. },
+            ) => "snapshot.write",
             Some(_) => "snapshot.read",
         }
     }
 
-    pub async fn run(self, client: &Client, json: bool) -> Result<()> {
+    pub async fn run(self, client: &Client, api: &crate::auth::Api<'_>, json: bool) -> Result<()> {
         ensure!(
             self.action.is_none() || self.id.is_none(),
             "provide either ID NAME or a snapshot subcommand"
         );
         match self.action {
+            Some(Action::Share { name }) => sharing::create(client, &name, json).await?,
+            Some(Action::Shares { name }) => sharing::list(client, &name, json).await?,
+            Some(Action::Unshare { name, share_id }) => {
+                sharing::revoke(api, &name, &share_id, json).await?
+            }
             None => {
                 let request = SavedSnapshotSaveRequest {
                     sandbox_id: self.id.context("missing sandbox ID")?,

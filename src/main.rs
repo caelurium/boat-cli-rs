@@ -1,11 +1,16 @@
 mod access;
 mod agents;
 mod auth;
+mod context;
 mod environments;
 mod files;
 mod lifecycle;
+mod network;
+mod org;
 mod processes;
+mod provision;
 mod push;
+mod run;
 mod snapshots;
 mod ssh;
 
@@ -16,9 +21,7 @@ use boat_sdk::{
     Client,
     sandbox::{
         AutoStop, MachineSize, UsageWindow,
-        requests::{
-            CreateSandboxRequest, ForkRequest, ResumeRequest, StopRequest, UpdateSandboxRequest,
-        },
+        requests::{ForkRequest, ResumeRequest, StopRequest, UpdateSandboxRequest},
         resources::Sandbox,
     },
 };
@@ -58,9 +61,25 @@ enum Command {
     Logout,
     /// Show the active authentication method and granted OAuth scopes.
     Status,
+    /// Set the default sandbox, show it with no ID, or forget it with --clear.
+    #[command(visible_alias = "current")]
+    Use {
+        #[arg(conflicts_with = "clear")]
+        id: Option<String>,
+        #[arg(long)]
+        clear: bool,
+    },
     /// Manage versioned sandbox environments.
     #[command(subcommand)]
     Env(environments::Env),
+    /// Inspect or change a sandbox network policy.
+    #[command(subcommand)]
+    Network(network::Network),
+    /// Manage the active wallet, organization membership and visibility defaults.
+    Org {
+        #[command(subcommand)]
+        action: Option<org::Org>,
+    },
     /// List running sandboxes, or use --all for every state.
     List(lifecycle::List),
     /// Change the display name of a sandbox.
@@ -94,16 +113,13 @@ enum Command {
     /// Show sandbox details.
     Info { id: String },
     /// Start provisioning a sandbox.
-    New {
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long)]
-        from: Option<String>,
-        #[command(flatten)]
-        labels: lifecycle::Labels,
-        #[command(flatten)]
-        options: Provision,
-    },
+    New(Box<provision::New>),
+    /// Recover an unreachable sandbox, potentially from its last snapshot.
+    Recover { id: String },
+    /// Share with the organization. Boat permanently removes personal logins.
+    Share { id: String },
+    /// Make an organization sandbox private again.
+    Unshare { id: String },
     /// Request a stop and snapshot.
     Stop {
         id: String,
@@ -114,12 +130,20 @@ enum Command {
     /// Restore a stopped sandbox.
     Resume {
         id: String,
+        #[arg(long)]
+        wait: bool,
         #[command(flatten)]
         options: Provision,
     },
     /// Create a sandbox from another sandbox's snapshot.
     Fork {
         id: String,
+        #[command(flatten)]
+        network: Box<network::Policy>,
+        #[arg(long)]
+        wait: bool,
+        #[arg(long)]
+        no_monitoring: bool,
         #[command(flatten)]
         labels: lifecycle::Labels,
         #[command(flatten)]
@@ -133,6 +157,8 @@ enum Command {
     },
     /// Run a command via the Boat API or manage a detached command.
     Exec(processes::Exec),
+    /// Create a sandbox, run one command and delete the sandbox unless --keep is set.
+    Run(run::Run),
     /// Show live processes or the last stored sample of a stopped sandbox.
     Ps { id: String },
     /// List command history or read a command's stored output.
@@ -211,6 +237,12 @@ enum Command {
 
 #[derive(Args)]
 struct Provision {
+    /// Only provision if a machine is immediately available.
+    #[arg(long)]
+    fail_fast: bool,
+    /// Override an environment variable. Repeat for several.
+    #[arg(short = 'e', long, value_name = "KEY=VALUE")]
+    env: Vec<String>,
     #[arg(long = "type", value_parser = parse_size)]
     size: Option<MachineSize>,
     /// Auto-stop after this many seconds.
@@ -285,8 +317,12 @@ fn show(s: &Sandbox, json: bool) {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    let cli = context::parse();
     match cli.command {
+        Command::Use { id, clear } => {
+            context::select(id, clear, cli.json)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Command::Completions { shell } => {
             generate(shell, &mut Cli::command(), "boatr", &mut io::stdout());
             return Ok(ExitCode::SUCCESS);
@@ -305,7 +341,8 @@ async fn main() -> Result<ExitCode> {
         }
         _ => {}
     }
-    let mut config = auth::config(&cli.command, cli.api_url.as_deref()).await?;
+    let (mut config, api) =
+        auth::config(&cli.command, cli.api_url.as_deref(), cli.org.as_deref()).await?;
     if let Some(org) = &cli.org {
         config = config.with_organization(org)?;
     }
@@ -345,26 +382,28 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Limits { all } => lifecycle::limits(&client, all, cli.json).await?,
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
-        Command::New {
-            name,
-            from,
-            labels,
-            options,
-        } => {
-            let request = CreateSandboxRequest {
-                name,
-                from,
-                labels: labels.into_map()?,
-                ttl_seconds: options.auto_stop(),
-                machine_type: options.size,
-                environment: options.environment,
-                no_env: options.no_env.then_some(true),
-                ..Default::default()
-            };
-            show(
-                &client.create_sandbox(&request, None).await?.sandbox,
-                cli.json,
-            );
+        Command::New(new) => new.run(&client, cli.json).await?,
+        Command::Network(action) => action.run(&client, &api, cli.json).await?,
+        Command::Org { action } => {
+            action
+                .unwrap_or(org::Org::Status)
+                .run(&client, &api, cli.org.as_deref(), cli.json)
+                .await?
+        }
+        Command::Share { id } => snapshots::visibility(&client, &id, true, cli.json).await?,
+        Command::Unshare { id } => snapshots::visibility(&client, &id, false, cli.json).await?,
+        Command::Recover { id } => {
+            let response: Value = client
+                .post_json(&["sandboxes", &id, "recover"], &json!({}))
+                .await?;
+            if cli.json {
+                println!("{response}");
+            } else {
+                println!(
+                    "{id}  {}",
+                    response["message"].as_str().unwrap_or("recovering")
+                );
+            }
         }
         Command::Stop { id, force } => {
             let result = client
@@ -377,32 +416,48 @@ async fn main() -> Result<ExitCode> {
                 .await?;
             status(&result.id, &result.status);
         }
-        Command::Resume { id, options } => {
+        Command::Resume { id, options, wait } => {
             let request = ResumeRequest {
                 ttl_seconds: options.auto_stop(),
+                env: options.variables()?,
+                fail_fast: options.fail_fast.then_some(true),
                 machine_type: options.size,
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
-                ..Default::default()
             };
             let result = client.resume_sandbox(&id, &request).await?;
-            status(&result.id, &result.status);
+            if wait {
+                show(&run::ready(&client, &result.id, None).await?, cli.json);
+            } else {
+                status(&result.id, &result.status);
+            }
         }
         Command::Fork {
             id,
+            network,
             options,
             labels,
+            wait,
+            no_monitoring,
         } => {
             let request = ForkRequest {
                 labels: labels.into_map()?,
                 ttl_seconds: options.auto_stop(),
+                env: options.variables()?,
+                fail_fast: options.fail_fast.then_some(true),
+                monitoring: no_monitoring.then_some(false),
                 machine_type: options.size,
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
-                ..Default::default()
             };
-            let result = client.fork_sandbox(&id, &request, None).await?;
-            status(&result.id, &result.status);
+            let result: boat_sdk::sandbox::responses::SandboxActionResponse = client
+                .post_json(&["sandboxes", &id, "fork"], &network.apply(request)?)
+                .await?;
+            if wait {
+                show(&run::ready(&client, &result.id, None).await?, cli.json);
+            } else {
+                status(&result.id, &result.status);
+            }
         }
         Command::Delete { id, .. } => {
             let op = client.delete_sandbox(&id).await?.operation;
@@ -416,6 +471,7 @@ async fn main() -> Result<ExitCode> {
             }
         }
         Command::Exec(exec) => return exec.run(&client, cli.json).await,
+        Command::Run(job) => return job.run(&client, cli.json).await,
         Command::Ps { id } => processes::ps(&client, &id, cli.json).await?,
         Command::History(history) => history.run(&client, cli.json).await?,
         Command::Prompt(prompt) => prompt.run(&client, cli.json).await?,
@@ -475,8 +531,12 @@ async fn main() -> Result<ExitCode> {
         Command::Env(command) => command.run(&client, cli.org.as_deref(), cli.json).await?,
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Snapshots(list) => list.run(&client, cli.json).await?,
-        Command::Snapshot(snapshot) => snapshot.run(&client, cli.json).await?,
-        Command::Login { .. } | Command::Logout | Command::Status | Command::Completions { .. } => {
+        Command::Snapshot(snapshot) => snapshot.run(&client, &api, cli.json).await?,
+        Command::Use { .. }
+        | Command::Login { .. }
+        | Command::Logout
+        | Command::Status
+        | Command::Completions { .. } => {
             unreachable!()
         }
     }

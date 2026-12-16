@@ -79,6 +79,19 @@ class Boat(BaseHTTPRequestHandler):
             else:
                 self.respond(type="command", success=False, stdout="out", stderr="err",
                              exitCode=42, timedOut=False)
+        elif self.path == "/sandboxes":
+            self.server.creation = self.server.body
+            self.respond(type="sandbox.created", status="ready", sandbox=dict(
+                id="demo", name="demo", state=getattr(self.server, "state", "ready"),
+                desktopAvailable=False, snapshotAvailable=False))
+        elif self.path == "/teams/team_demo/invites":
+            self.respond(success=True)
+        elif self.path == "/saved-snapshots/dev/shares":
+            self.respond(shareCode="bsh_example", share=dict(id="shr_1"))
+        elif self.path in ["/sandboxes/demo/share", "/sandboxes/demo/unshare"]:
+            self.respond(message="updated", restartRequired=self.path.endswith("/share"))
+        elif self.path == "/sandboxes/demo/recover":
+            self.respond(type="sandbox.recovering", status="recovering", message="Restarting agent")
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
         elif self.path == "/saved-snapshots":
@@ -98,6 +111,11 @@ class Boat(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_PATCH(self):
+        if self.path in ("/orgs/active", "/orgs/team_demo"):
+            self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.respond(type="org", active=dict(id="me", name="Me", type="personal"),
+                         newSandboxesPrivate=True)
+            return
         if self.path != "/sandboxes/demo":
             return self.send_error(404)
         self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -107,6 +125,11 @@ class Boat(BaseHTTPRequestHandler):
             snapshotAvailable=False))
 
     def do_PUT(self):
+        if urlsplit(self.path).path == "/sandboxes/demo/network":
+            self.server.auth = self.headers.get("Authorization"), self.headers.get("X-Boat-Org")
+            self.server.policy = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.respond(network=dict(status="pending"))
+            return
         if self.path in ("/environments/env1", "/environments/env1/vars/TOKEN",
                          "/environments/env1/secret-files"):
             self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -119,6 +142,14 @@ class Boat(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_DELETE(self):
+        if self.path == "/saved-snapshots/dev/shares/shr_1":
+            self.respond(share=dict(id="shr_1", status="revoked"))
+            return
+        if self.path == "/sandboxes/demo":
+            self.server.deleted = True
+            self.respond(type="deleted", operation=dict(id="op", kind="sandbox", targetId="demo",
+                         status="queued", reason="user", attemptCount=1, requestedAt="now"))
+            return
         if self.path == "/sandboxes/demo/commands/7":
             self.respond(type="stopped", processId=7, running=False, signaled=True)
         elif self.path == "/saved-snapshots/dev":
@@ -156,6 +187,24 @@ class Boat(BaseHTTPRequestHandler):
             else:
                 return self.send_error(400)
             self.respond(type="events.list", id="demo", events=events, pageInfo=info)
+            return
+        if url.path == "/orgs":
+            self.respond(type="orgs", activeWalletChosen=True, orgs=[
+                dict(id="me", name="Me", type="personal", active=True, role="owner", memberCount=1),
+                dict(id="team_demo", name="demo", type="org", active=False, role="admin", memberCount=2)])
+            return
+        if url.path == "/teams/team_demo":
+            self.respond(team=dict(newSandboxesPrivate=True), members=[dict(login="oscar")], invites=[])
+            return
+        if url.path == "/saved-snapshots/dev/shares":
+            self.respond(shares=[dict(id="shr_1", codePrefix="bsh_ex", useCount=1, status="active")])
+            return
+        if url.path == "/sandboxes/demo/network":
+            self.respond(network=dict(status="enforced", **self.server.policy))
+            return
+        if url.path == "/sandboxes/copy":
+            self.respond(type="info",sandbox=dict(id="copy", name="copy", state="ready",
+                         desktopAvailable=False, snapshotAvailable=False))
             return
         if url.path == "/limits":
             self.respond(type="limits", planName="Team", activeSandboxes=2,
@@ -359,6 +408,20 @@ class CLI(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.api.query, dict(conversation=["c1"]))
 
+    def test_context(self):
+        self.assertEqual(self.cli("use", "demo").stdout.strip(), "demo")
+        self.assertEqual(self.cli("ps").returncode, 0)
+        self.assertEqual(self.cli("exec", "current", "self").returncode, 42)
+        self.assertEqual(self.api.body["command"], "self")
+        self.env["BOATR_CURRENT"] = "other"
+        self.env["BOAT_SANDBOX_ID"] = "demo"
+        self.assertEqual(self.cli("current").stdout.strip(), "other")
+        self.assertEqual(self.cli("ps", "self").returncode, 0)
+        self.assertEqual(self.cli("delete", "--yes").returncode, 2)
+        self.cli("use", "--clear")
+        del self.env["BOATR_CURRENT"], self.env["BOAT_SANDBOX_ID"]
+        self.assertIn("boatr use", self.cli("ps").stderr)
+
     def test_host(self):
         result = self.cli("host", "demo", "3000", "--localhost", "--title", "My app")
         self.assertEqual(result.stdout.strip(), "https://demo.example/?_token=private", result.stderr)
@@ -454,6 +517,50 @@ class CLI(unittest.TestCase):
         self.assertNotIn("refresh-value", result.stderr)
         path.chmod(0o644)
         self.assertIn("private session", self.cli("status").stderr)
+
+    def test_network(self):
+        result = self.cli("network", "set", "demo", "--org", "team", "--add-allow-from", "me",
+                          "--clear-https-allow", "--wait", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.auth, ("Bearer test", "team"))
+        self.assertEqual(self.api.policy, dict(inbound="boat-only", inboundAllowAdd=["me"], httpsAllow=[]))
+        self.assertEqual(json.loads(result.stdout)["network"]["status"], "enforced")
+        self.assertNotEqual(self.cli("network", "set", "demo", "allow").returncode, 0)
+        self.assertNotEqual(self.cli("network", "set", "demo", "open", "--allow", "foo").returncode, 0)
+        result = self.cli("new", "--network", "allow", "--allow", "example.org")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.creation, {"network": dict(mode="allow", allow=["example.org"])})
+
+    def test_provision(self):
+        path = Path(self.env["HOME"]) / "setup"
+        path.write_text("echo ok")
+        result = self.cli("new", "--file", f"hello={path}", "--setup-file", path, "--host", "8000:public",
+                          "--no-monitoring", "--no-snapshots", "--wait", "-e", "TEST=a=b")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.creation, dict(files=[dict(path="hello", content="echo ok")],
+                         setupScript="echo ok", hostedPorts=[dict(port=8000, public=True)],
+                         monitoring=False, snapshots=False, env=dict(TEST="a=b")))
+        result = self.cli("fork", "demo", "--wait", "--fail-fast", "--json")
+        self.assertEqual(json.loads(result.stdout)["state"], "ready")
+        self.assertEqual(self.api.body, dict(failFast=True))
+        self.assertIn("Restarting agent", self.cli("recover", "demo").stdout)
+
+    def test_run(self):
+        result = self.cli("run", "--from", "dev", "--", "job")
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertEqual(result.stdout, "onetwo")
+        self.assertTrue(self.api.deleted)
+        self.assertEqual(self.api.creation, {"from": "dev", "snapshots": False})
+        self.api.deleted = False
+        self.api.state = "error"
+        self.assertNotEqual(self.cli("run", "job").returncode, 0)
+        self.assertTrue(self.api.deleted)
+        self.api.deleted = False
+        self.api.state = "ready"
+        result = self.cli("run", "--keep", "--json", "job")
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertTrue(json.loads(result.stdout.splitlines()[-1])["kept"])
+        self.assertFalse(self.api.deleted)
 
     def test_exec(self):
         result = self.cli("exec", "demo", "printf", "%s", "two words")
@@ -564,6 +671,31 @@ class CLI(unittest.TestCase):
         result = self.cli("fork", "demo", "--label", "env=dev", "--label", "ref=a=b")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.api.body, {"labels": {"env": "dev", "ref": "a=b"}})
+
+    def test_org(self):
+        self.assertEqual(json.loads(self.cli("org", "--json").stdout)["id"], "me")
+        self.assertEqual(json.loads(self.cli("org", "--json", "--org", "demo").stdout)["id"], "team_demo")
+        self.assertNotEqual(self.cli("org", "members").returncode, 0)
+        self.assertIn("oscar", self.cli("org", "members", "--org", "demo").stdout)
+        result = self.cli("org", "invite", "someone@example.org", "--org", "demo")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"email": "someone@example.org"})
+        result = self.cli("org", "default-visibility", "private", "--org", "demo")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"newSandboxesPrivate": True})
+        self.assertEqual(self.cli("org", "switch", "personal").returncode, 0)
+        self.assertEqual(self.api.body, {"org": None})
+
+    def test_sharing(self):
+        self.assertIn("Stop and resume", self.cli("share", "demo").stderr)
+        self.assertFalse(json.loads(self.cli("unshare", "demo", "--json").stdout)["restartRequired"])
+        code = self.cli("snapshot", "share", "dev")
+        self.assertEqual(code.stdout.strip(), "bsh_example", code.stderr)
+        listing = self.cli("snapshot", "shares", "dev")
+        self.assertIn("shr_1", listing.stdout)
+        self.assertNotIn("bsh_example", listing.stdout)
+        result = self.cli("snapshot", "unshare", "dev", "shr_1", "--json")
+        self.assertEqual(json.loads(result.stdout)["share"]["status"], "revoked")
 
     def test_snapshot_save_pending(self):
         result = self.cli("snapshot", "bx_demo", "dev", "--json")

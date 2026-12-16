@@ -192,7 +192,9 @@ impl Connection {
             _ => bail!("specify exactly one remote path as ID:PATH"),
         };
         ensure!(!id.is_empty(), "missing sandbox ID");
-        let mut scp = self.prepare(client, id, "scp").await?;
+        let mut scp = self
+            .prepare(client, &crate::context::resolve(id)?, "scp")
+            .await?;
         if recursive {
             scp.arg("-r");
         }
