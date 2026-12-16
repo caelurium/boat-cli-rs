@@ -1,6 +1,7 @@
 mod auth;
 mod environments;
 mod files;
+mod lifecycle;
 mod processes;
 mod push;
 mod snapshots;
@@ -8,12 +9,14 @@ mod ssh;
 
 use std::{io, process::ExitCode};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use boat_sdk::{
     Client,
     sandbox::{
-        AutoStop, MachineSize, SandboxListQuery,
-        requests::{CreateSandboxRequest, ForkRequest, ResumeRequest, StopRequest},
+        AutoStop, MachineSize, UsageWindow,
+        requests::{
+            CreateSandboxRequest, ForkRequest, ResumeRequest, StopRequest, UpdateSandboxRequest,
+        },
         resources::Sandbox,
     },
 };
@@ -56,12 +59,35 @@ enum Command {
     /// Manage versioned sandbox environments.
     #[command(subcommand)]
     Env(environments::Env),
-    /// List sandboxes across all result pages.
-    List {
+    /// List running sandboxes, or use --all for every state.
+    List(lifecycle::List),
+    /// Change the display name of a sandbox.
+    Rename {
+        id: String,
+        #[arg(value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        name: String,
+    },
+    /// Set the remaining time before a sandbox stops automatically.
+    Extend {
+        id: String,
+        #[command(flatten)]
+        lifetime: lifecycle::Lifetime,
+    },
+    /// Show billable machine time and list-price cost.
+    Usage {
+        id: String,
+        /// Start of the window (ISO 8601 or Unix seconds).
         #[arg(long)]
-        state: Option<String>,
+        since: Option<String>,
+        /// End of the window (ISO 8601 or Unix seconds).
         #[arg(long)]
-        name: Option<String>,
+        until: Option<String>,
+    },
+    /// Show sandbox capacity and whether another sandbox can start.
+    Limits {
+        /// Include start quotas, plan balances and machine availability.
+        #[arg(long, visible_alias = "details")]
+        all: bool,
     },
     /// Show sandbox details.
     Info { id: String },
@@ -71,6 +97,8 @@ enum Command {
         name: Option<String>,
         #[arg(long)]
         from: Option<String>,
+        #[command(flatten)]
+        labels: lifecycle::Labels,
         #[command(flatten)]
         options: Provision,
     },
@@ -90,6 +118,8 @@ enum Command {
     /// Create a sandbox from another sandbox's snapshot.
     Fork {
         id: String,
+        #[command(flatten)]
+        labels: lifecycle::Labels,
         #[command(flatten)]
         options: Provision,
     },
@@ -198,7 +228,8 @@ fn shell_command(args: Vec<String>) -> String {
 fn summary(s: &Sandbox) -> Value {
     json!({"id":s.id,"name":s.name,"state":s.state,"type":s.machine_type,
         "ip":s.ip,"sshEndpoint":s.ssh_endpoint,"createdAt":s.created_at,
-        "archiveAfter":s.archive_after,"error":s.error})
+        "archiveAfter":s.archive_after,"ttlSeconds":s.ttl_seconds,"labels":s.labels,
+        "stoppedAt":s.stopped_at,"dataExpiredAt":s.data_expired_at,"error":s.error})
 }
 
 fn show(s: &Sandbox, json: bool) {
@@ -206,6 +237,11 @@ fn show(s: &Sandbox, json: bool) {
         println!("{}", summary(s));
     } else {
         println!("{}  {}  {}", s.id, s.state, s.name);
+        if let Some(labels) = &s.labels {
+            for (key, value) in labels {
+                println!("Label: {key}={value}");
+            }
+        }
         for (label, value) in [
             ("Type", &s.machine_type),
             ("IP", &s.ip),
@@ -256,44 +292,43 @@ async fn main() -> Result<ExitCode> {
         }
     };
     match cli.command {
-        Command::List { state, name } => {
-            let mut query = SandboxListQuery {
-                state,
-                name,
+        Command::List(list) => list.run(&client, cli.json).await?,
+        Command::Rename { id, name } => {
+            let request = UpdateSandboxRequest {
+                name: Some(name),
                 ..Default::default()
             };
-            let mut rows = Vec::new();
-            loop {
-                let page = client.list_sandboxes(&query).await?;
-                rows.extend(page.sandboxes);
-                let Some(info) = page.page_info.filter(|p| p.has_more) else {
-                    break;
-                };
-                let cursor = info.next_cursor.context("missing next page cursor")?;
-                ensure!(
-                    query.cursor.as_ref() != Some(&cursor),
-                    "repeated page cursor"
-                );
-                query.cursor = Some(cursor);
-            }
-            if cli.json {
-                println!("{}", Value::Array(rows.iter().map(summary).collect()));
-            } else {
-                println!("ID\tSTATE\tNAME");
-                for s in rows {
-                    println!("{}\t{}\t{}", s.id, s.state, s.name);
-                }
+            show(
+                &client.update_sandbox(&id, &request).await?.sandbox,
+                cli.json,
+            );
+        }
+        Command::Extend { id, lifetime } => {
+            let request = UpdateSandboxRequest {
+                ttl_seconds: Some(lifetime.auto_stop()),
+                ..Default::default()
+            };
+            let sandbox = client.update_sandbox(&id, &request).await?.sandbox;
+            show(&sandbox, cli.json);
+            if !cli.json && sandbox.archive_after.is_none() && sandbox.ttl_seconds.is_none() {
+                println!("Auto-stop: disabled");
             }
         }
+        Command::Usage { id, since, until } => {
+            lifecycle::usage(&client, &id, UsageWindow { since, until }, cli.json).await?
+        }
+        Command::Limits { all } => lifecycle::limits(&client, all, cli.json).await?,
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
         Command::New {
             name,
             from,
+            labels,
             options,
         } => {
             let request = CreateSandboxRequest {
                 name,
                 from,
+                labels: labels.into_map()?,
                 ttl_seconds: options.auto_stop(),
                 machine_type: options.size,
                 environment: options.environment,
@@ -327,8 +362,13 @@ async fn main() -> Result<ExitCode> {
             let result = client.resume_sandbox(&id, &request).await?;
             status(&result.id, &result.status);
         }
-        Command::Fork { id, options } => {
+        Command::Fork {
+            id,
+            options,
+            labels,
+        } => {
             let request = ForkRequest {
+                labels: labels.into_map()?,
                 ttl_seconds: options.auto_stop(),
                 machine_type: options.size,
                 environment: options.environment,

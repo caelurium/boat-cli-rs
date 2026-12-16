@@ -70,6 +70,15 @@ class Boat(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def do_PATCH(self):
+        if self.path != "/sandboxes/demo":
+            return self.send_error(404)
+        self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.respond(type="sandbox.info", sandbox=dict(
+            id="demo", name=self.server.body.get("name", "dev"), state="running",
+            ttlSeconds=self.server.body.get("ttlSeconds"), desktopAvailable=False,
+            snapshotAvailable=False))
+
     def do_PUT(self):
         if self.path in ("/environments/env1", "/environments/env1/vars/TOKEN",
                          "/environments/env1/secret-files"):
@@ -98,6 +107,19 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/limits":
+            self.respond(type="limits", planName="Team", activeSandboxes=2,
+                         maxActiveSandboxes=2, billingStatus="active", canStart=False,
+                         startBlockedReason="capacity reached", wallet=dict(balanceDollars=1.5),
+                         starts=dict(hour=dict(used=1, limit=5, remaining=4)),
+                         machineTypes=[dict(type="large", available=False, reason="plan restriction")])
+            return
+        if url.path == "/sandboxes/demo/usage":
+            self.server.query = query
+            self.respond(type="usage", sandboxId="demo", sandboxType="large", billingMultiplier=2,
+                         since="2026-01-01T00:00:00Z", until="2026-01-01T00:10:00Z",
+                         seconds=1200, dollars=0.02, secondsPerDollar=60000, running=False)
+            return
         if url.path == "/sandboxes/demo/processes":
             self.respond(type="processes", live=False, sampledAt="2026-01-01T00:00:00Z",
                          total=1, processes=[dict(pid=512, command="job", memoryMB=12.5)])
@@ -189,11 +211,15 @@ class Boat(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(self.server.blob[:getattr(self.server, "cut", None)])
             return
-        page = {"/sandboxes": 1, "/sandboxes?cursor=next": 2}.get(self.path)
-        if not page:
+        if url.path != "/sandboxes":
             return self.send_error(404)
-        self.respond(type="list", sandboxes=[dict(id=str(page), name="demo", state="running",
-                     desktopAvailable=False, snapshotAvailable=False)],
+        page = 2 if query.get("cursor") == ["next"] else 1
+        self.server.query = query
+        row = dict(id=str(page), name="demo", state="running", desktopAvailable=False,
+                   snapshotAvailable=False)
+        if query.get("include") == ["cost"]:
+            row["cost"] = dict(since="2026-01-01T00:00:00Z", seconds=600, dollars=0.01)
+        self.respond(type="list", sandboxes=[row],
                      pageInfo=dict(limit=1, hasMore=page == 1, nextCursor="next"))
 
 
@@ -355,12 +381,58 @@ class CLI(unittest.TestCase):
         result = self.cli("list", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([s["id"] for s in json.loads(result.stdout)], ["1", "2"])
+        self.assertEqual(self.api.query["state"], ["ready,idle,running"])
+        result = self.cli("list", "--json", "--all")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("state", self.api.query)
+
+    def test_filtered_list(self):
+        result = self.cli("list", "--label", "repo=a=b", "--label", "env=dev", "--cost",
+                          "--limit", "1", "--name-prefix", "dev", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.query, {"label": ["repo=a=b", "env=dev"], "include": ["cost"],
+                                          "limit": ["1"], "namePrefix": ["dev"]})
+        self.assertEqual(json.loads(result.stdout)[0]["cost"]["dollars"], 0.01)
+        result = self.cli("list", "--filter", "sr", "--limit", "2", "--label", "env=dev")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.query["state"], ["archived,ready,idle,running"])
+        self.assertEqual(self.api.query["cursor"], ["next"])
+        self.assertEqual(self.api.query["limit"], ["1"])
+        self.assertEqual(self.api.query["label"], ["env=dev"])
+
+    def test_sandbox_patch(self):
+        for args, change in [
+            (["rename", "demo", "new name"], {"name": "new name"}),
+            (["extend", "demo", "--hours", "2"], {"ttlSeconds": 7200}),
+            (["extend", "demo", "--ttl", "30"], {"ttlSeconds": 30}),
+            (["extend", "demo", "--no-auto-stop"], {"ttlSeconds": None}),
+        ]:
+            result = self.cli(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.api.body, change)
+        for args in [[], ["--hours", "721"], ["--ttl", "0"], ["--ttl", "30", "--no-auto-stop"]]:
+            self.assertEqual(self.cli("extend", "demo", *args).returncode, 2)
+
+    def test_usage_and_limits(self):
+        result = self.cli("usage", "demo", "--since", "1767225600", "--until", "2026-01-01T00:10:00Z")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.query, {"since": ["1767225600"], "until": ["2026-01-01T00:10:00Z"]})
+        self.assertIn("1200 billable seconds", result.stdout)
+        self.assertIn("$0.0200", result.stdout)
+        result = self.cli("limits", "--all")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for expected in ["2/2 active", "capacity reached", "4 remaining", "$1.50", "plan restriction"]:
+            self.assertIn(expected, result.stdout)
+        self.assertFalse(json.loads(self.cli("limits", "--json").stdout)["canStart"])
 
     def test_fork(self):
         result = self.cli("fork", "demo", "--no-auto-stop", "--no-env", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["id"], "copy")
         self.assertEqual(self.api.body, {"ttlSeconds": None, "noEnv": True})
+        result = self.cli("fork", "demo", "--label", "env=dev", "--label", "ref=a=b")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, {"labels": {"env": "dev", "ref": "a=b"}})
 
     def test_snapshot_save_pending(self):
         result = self.cli("snapshot", "bx_demo", "dev", "--json")
