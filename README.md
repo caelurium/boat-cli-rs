@@ -213,6 +213,22 @@ Configuration changes create new versions. Apply the latest to a single
 sandbox with `boatr env upgrade dev --sandbox ID`, or omit `--sandbox` to
 upgrade every sandbox using that environment.
 
+## Sharing
+
+`boatr share ID` grants access to the paying organization's members. Boat
+permanently removes personal credentials and may require a stop and resume.
+`boatr unshare ID` makes the sandbox private again.
+
+```sh
+boatr snapshot share dev
+boatr snapshot shares dev
+boatr snapshot unshare dev shr_example
+```
+
+The first command prints a code once. Anyone with it can use `boatr new
+--from CODE`. Revoke by share ID to prevent future deployments. Existing
+copies remain.
+
 ## Snapshots
 
 Save a reusable snapshot under a name, check its status, then create a

@@ -93,8 +93,10 @@ pub fn parse() -> Cli {
             | "resume" | "stop" | "fork" | "recover" | "conversations" | "events" => {
                 configure(sub, true)
             }
-            "rename" | "delete" | "forward" | "push" | "host" | "exec" | "snapshots" | "prompt"
-            | "steer" | "interrupt" | "prompt-status" => configure(sub, false),
+            "share" | "unshare" | "rename" | "delete" | "forward" | "push" | "host" | "exec"
+            | "snapshots" | "prompt" | "steer" | "interrupt" | "prompt-status" => {
+                configure(sub, false)
+            }
             _ => {}
         }
     }
