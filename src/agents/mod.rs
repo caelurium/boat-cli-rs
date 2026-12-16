@@ -1,13 +1,22 @@
 mod events;
 
-use std::io::{self, Read};
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::PathBuf,
+};
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use boat_sdk::{
     Client,
-    agents::{PromptRequest, models::PromptRun},
+    agents::{
+        PromptRequest,
+        models::{PromptResponse, PromptRun},
+    },
 };
 use clap::Args;
+use serde::Serialize;
 use serde_json::json;
 
 pub use events::Events;
@@ -25,6 +34,12 @@ pub struct Prompt {
     /// Request fast mode on supported models.
     #[arg(long)]
     fast: bool,
+    /// Request the ultrafast tier on supported Codex models.
+    #[arg(long, conflicts_with = "fast")]
+    ultrafast: bool,
+    /// Attach a local file. Repeat for multiple files (20 MiB total).
+    #[arg(long, visible_alias = "image", value_name = "PATH")]
+    attach: Vec<PathBuf>,
     /// Start a separate conversation.
     #[arg(long, conflicts_with = "resume")]
     new: bool,
@@ -49,6 +64,56 @@ fn text(words: Vec<String>) -> Result<String> {
     Ok(text)
 }
 
+// Keep the SDK request contract for all fields it supports.
+#[derive(Serialize)]
+struct Submission {
+    #[serde(flatten)]
+    request: PromptRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speed: Option<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<Attachment>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Attachment {
+    filename: String,
+    mime_type: String,
+    base64_data: String,
+}
+
+fn attachments(paths: Vec<PathBuf>) -> Result<Vec<Attachment>> {
+    let mut remaining: usize = 20 * 1024 * 1024;
+    let mut files = Vec::new();
+    for path in paths {
+        let filename = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("expected a UTF-8 attachment filename")?;
+        ensure!(
+            path.is_file(),
+            "expected a regular file: {}",
+            path.display()
+        );
+        let file = File::open(&path).with_context(|| format!("open {}", path.display()))?;
+        let mut bytes = Vec::new();
+        file.take(remaining as u64 + 1).read_to_end(&mut bytes)?;
+        remaining = remaining
+            .checked_sub(bytes.len())
+            .context("attachments exceed 20 MiB")?;
+        files.push(Attachment {
+            filename: filename.into(),
+            mime_type: mime_guess::from_path(&path)
+                .first_or_octet_stream()
+                .essence_str()
+                .into(),
+            base64_data: STANDARD.encode(bytes),
+        });
+    }
+    Ok(files)
+}
+
 impl Prompt {
     pub async fn run(self, client: &Client, json: bool) -> Result<()> {
         let request = PromptRequest {
@@ -60,7 +125,14 @@ impl Prompt {
             new_conversation: self.new.then_some(true),
             conversation_id: self.resume,
         };
-        let queued = client.prompt(&self.id, &request).await?;
+        let submission = Submission {
+            request,
+            speed: self.ultrafast.then_some("ultrafast"),
+            attachments: attachments(self.attach)?,
+        };
+        let queued: PromptResponse = client
+            .post_json(&["sandboxes", &self.id, "prompt"], &submission)
+            .await?;
         let conversation = queued
             .conversation_id
             .or(queued.prompt_run.conversation_id.clone());
