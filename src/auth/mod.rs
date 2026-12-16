@@ -248,6 +248,12 @@ pub async fn config<'a>(
         }
         Command::List(_) | Command::Info { .. } | Command::Usage { .. } => "sandbox.read",
         Command::Rename { .. } | Command::Extend { .. } => "sandbox.update",
+        Command::Org {
+            action: Some(crate::org::Org::Migrate { .. }),
+        } => "billing.write",
+        Command::Org {
+            action: Some(crate::org::Org::Transfer { .. } | crate::org::Org::Delete { .. }),
+        } => "account.admin",
         Command::Limits { .. } | Command::Org { .. } => "account.read",
         Command::New(_) => "sandbox.create",
         Command::Recover { .. } | Command::Share { .. } | Command::Unshare { .. } => {
