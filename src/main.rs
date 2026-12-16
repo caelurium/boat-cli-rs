@@ -10,6 +10,7 @@ mod context;
 mod environments;
 mod files;
 mod integrations;
+mod keys;
 mod lifecycle;
 mod network;
 mod org;
@@ -42,6 +43,9 @@ use serde_json::{Value, json};
     about = "Manage Boat sandboxes. Sign in with boatr login or set BOAT_API_KEY."
 )]
 struct Cli {
+    /// Local age identity for sealed key operations via BOATR_KEY_HELPER.
+    #[arg(long, global = true)]
+    key_file: Option<std::path::PathBuf>,
     /// Boat API root, including /api/v1.
     #[arg(long, global = true, env = "BOAT_API_URL")]
     api_url: Option<String>,
@@ -70,6 +74,9 @@ enum Command {
     /// Create scoped API keys and manage their lifecycle.
     #[command(subcommand)]
     ApiKey(api_keys::Action),
+    /// Manage customer-held keys. Sealed operations require BOATR_KEY_HELPER.
+    #[command(subcommand)]
+    Key(keys::Key),
     /// Register and manage sandbox lifecycle webhooks.
     #[command(subcommand)]
     Webhook(integrations::Webhook),
@@ -377,6 +384,9 @@ fn show(s: &Sandbox, json: bool) {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<ExitCode> {
     let cli = context::parse();
+    if let Some(result) = keys::sealed(&cli)? {
+        return Ok(result);
+    }
     match cli.command {
         Command::Use { id, clear } => {
             context::select(id, clear, cli.json)?;
@@ -445,6 +455,7 @@ async fn main() -> Result<ExitCode> {
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
         Command::Webhook(action) => action.run(&api, cli.json).await?,
         Command::App(action) => action.run(&api, cli.json).await?,
+        Command::Key(key) => key.run(&api, cli.json).await?,
         Command::Ci(ci) => ci.run(&client, &api, cli.org.as_deref(), cli.json).await?,
         Command::Telemetry { action } => integrations::telemetry(action, &api, cli.json).await?,
         Command::Billing { action, all } => {

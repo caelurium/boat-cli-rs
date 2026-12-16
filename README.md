@@ -160,6 +160,25 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## Customer-held keys
+
+`key status`, `key public`, `key passkeys` and `key remove-passkey ID`
+use the Boat API directly with an admin API key.
+
+The Rust SDK does not implement sealed key delivery. For the other `key`
+commands, `ai push` and `env push`, explicitly configure the official
+Boat CLI. These operations use its login or `BOAT_API_KEY`, its key files
+and its trust store. They do not use your `boatr login` session.
+
+```sh
+export BOATR_KEY_HELPER="$(command -v boat)"
+boatr key send ID --key-file ./customer-key.txt
+```
+
+For key-owned sandboxes, use the official `boat` CLI directly for creating,
+resuming, forking and working with encrypted data. `boatr` does not
+automatically deliver keys or decrypt API responses.
+
 ## GitHub Actions
 
 ```sh
