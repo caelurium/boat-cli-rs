@@ -32,6 +32,40 @@ boatr forward ID --remote 3000
 `exec` returns the remote exit code. Pass a single string for shell syntax
 or separate arguments to preserve spaces and special characters.
 
+## Coding agents
+
+```sh
+boatr prompt ID --new --provider codex 'Explain the failing tests'
+boatr conversations ID
+boatr prompt ID --resume CONVERSATION_ID 'Fix the first failure'
+boatr events ID --convo CONVERSATION_ID --follow
+boatr steer ID --convo CONVERSATION_ID 'Also check the integration tests'
+boatr interrupt ID --convo CONVERSATION_ID
+```
+
+`prompt` uses your Agents dashboard defaults unless you specify `--provider`
+or `--model`. Without `--new` or `--resume`, Boat continues the most recently
+active conversation. Use `-` as the message to read from stdin.
+
+By default, `prompt` polls for reply updates once a second, prints the
+reply to stdout and IDs to stderr, and exits nonzero if the turn fails or
+is interrupted. Ctrl-C stops watching. **`interrupt ID` without `--convo`
+stops all running conversations on that sandbox.**
+
+```sh
+turn=$(boatr prompt ID --detach - < task.txt)
+boatr prompt-status ID "$turn"
+boatr events ID --type prompt,response --json
+```
+
+`events` prints the history before following new events with `-f`.
+With `--json`, events and foreground prompts emit JSON Lines. An updated
+event replaces the previous record with the same event ID.
+
+Existing OAuth users can run `boatr login` again to grant `agent.prompt`
+for prompting, steering and interrupting. Grant `sandbox.read` to follow
+replies and inspect history.
+
 ## Sandbox context
 
 `boatr use ID` saves a default sandbox across shells. `boatr current` shows
