@@ -15,6 +15,8 @@ use store::{Session, Store};
 const CLIENT_ID: &str = "boatapp_vV0v9ASFppni7ISfELj3de9X";
 const REDIRECT: &str = "http://localhost:47863/callback";
 const SCOPES: &[&str] = &[
+    "account.read",
+    "sandbox.update",
     "sandbox.read",
     "sandbox.create",
     "sandbox.stop",
@@ -149,7 +151,9 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
             }
             env.scope()
         }
-        Command::List { .. } | Command::Info { .. } => "sandbox.read",
+        Command::List(_) | Command::Info { .. } | Command::Usage { .. } => "sandbox.read",
+        Command::Rename { .. } | Command::Extend { .. } => "sandbox.update",
+        Command::Limits { .. } => "account.read",
         Command::New { .. } => "sandbox.create",
         Command::Stop { .. } => "sandbox.stop",
         Command::Resume { .. } => "sandbox.resume",

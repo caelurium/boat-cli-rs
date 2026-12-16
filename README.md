@@ -188,7 +188,9 @@ snapshots of one sandbox.
 ## Sandbox lifecycle
 
 ```sh
-boatr new --name dev --ttl 3600
+boatr new --name dev --ttl 3600 --label project=api
+boatr rename ID dev-api
+boatr extend ID --hours 2
 boatr stop ID
 boatr resume ID
 boatr fork ID
@@ -197,6 +199,29 @@ boatr delete ID --yes
 
 These commands report the requested operation without waiting for it to finish.
 Use `boatr info ID` to check state. Deletion permanently removes the sandbox and snapshots.
+
+`extend` sets the **remaining** lifetime from now. Use `--hours` for whole
+hours, `--ttl` for seconds, or `--no-auto-stop` to disable the deadline.
+
+### Finding sandboxes and checking costs
+
+`boatr list` now shows running sandboxes by default. Use `--all` for the
+previous all-state view. Combine state groups with `--filter`: `r` running,
+`s` stopped, `p` pending, `t` stopping and `e` error. Repeat `--label` to
+require multiple labels. Label and retention filters search every state
+unless you also pass `--filter` or `--state`.
+
+```sh
+boatr list --filter sr --name-prefix dev --limit 10
+boatr list --label project=api --cost
+boatr usage ID --since 2026-01-01T00:00:00Z
+boatr limits --all
+```
+
+`--cost` shows this month's list price. `usage` reports billable time with
+the machine-size multiplier already applied. For existing OAuth sessions,
+run `boatr login` again to grant `sandbox.update` for rename and extend,
+and `account.read` for limits.
 
 Generate shell completions with `boatr completions zsh` (also bash, fish,
 PowerShell and Elvish).
