@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/caelurium/boat-cli-rs/compare/v0.5.0...v0.6.0) (2026-12-16)
+
+
+### Features
+
+* **access:** host sandbox ports and open desktop and browser sessions ([#18](https://github.com/caelurium/boat-cli-rs/issues/18)) ([82bcd4d](https://github.com/caelurium/boat-cli-rs/commit/82bcd4dcdcd3e67813405494521d1a40f6d7aa95))
+
 ## [0.5.0](https://github.com/caelurium/boat-cli-rs/compare/v0.4.0...v0.5.0) (2026-12-16)
 
 
