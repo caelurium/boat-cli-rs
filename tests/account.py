@@ -18,6 +18,17 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_label_delete(self):
+        self.fixture({
+            ("GET", "/sandboxes?limit=200&label=type%3Dci"): dict(type="list", sandboxes=[
+                dict(id="demo", name="demo", state="ready", labels=dict(type="prod"),
+                     desktopAvailable=False, snapshotAvailable=False)]),
+        })
+        self.assertEqual(self.cli("delete", "--label", "type=ci").returncode, 2)
+        result = self.cli("delete", "--label", "type=ci", "--yes")
+        self.assertIn("non-matching", result.stderr)
+        self.assertEqual(len(self.api.requests), 1)
+
     def test_ci(self):
         self.fixture({
             ("GET", "/ci?state=active&limit=2&repo=org%2Fdemo"): dict(jobs=[dict(id="j1")]),

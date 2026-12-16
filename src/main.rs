@@ -27,7 +27,7 @@ use boat_sdk::{
     Client,
     sandbox::{
         AutoStop, MachineSize, UsageWindow,
-        requests::{ForkRequest, ResumeRequest, StopRequest, UpdateSandboxRequest},
+        requests::{ForkRequest, ResumeRequest, UpdateSandboxRequest},
         resources::Sandbox,
     },
 };
@@ -160,6 +160,14 @@ enum Command {
     /// Request a stop and snapshot.
     Stop {
         id: String,
+        /// Freeze processes and compare every file before stopping.
+        #[arg(long)]
+        exact: bool,
+        #[arg(short, long)]
+        yes: bool,
+        /// Read an earlier stop instead of stopping.
+        #[arg(long,conflicts_with_all=["force","exact"])]
+        status: Option<String>,
         /// Stop even if the snapshot fails.
         #[arg(long)]
         force: bool,
@@ -167,6 +175,12 @@ enum Command {
     /// Restore a stopped sandbox.
     Resume {
         id: String,
+        #[arg(long, requires = "no_env")]
+        keep_files: bool,
+        #[arg(long)]
+        beta_resume_memory_snapshot: bool,
+        #[arg(long, conflicts_with = "wait")]
+        no_wait: bool,
         #[arg(long)]
         wait: bool,
         #[command(flatten)]
@@ -175,6 +189,10 @@ enum Command {
     /// Create a sandbox from another sandbox's snapshot.
     Fork {
         id: String,
+        #[arg(long, requires = "no_env")]
+        keep_files: bool,
+        #[arg(long)]
+        no_snapshots: bool,
         #[command(flatten)]
         network: Box<network::Policy>,
         #[arg(long)]
@@ -188,7 +206,11 @@ enum Command {
     },
     /// Permanently delete a sandbox and its snapshots.
     Delete {
-        id: String,
+        #[arg(required_unless_present = "label")]
+        id: Option<String>,
+        /// Delete every sandbox with this exact label.
+        #[arg(long,conflicts_with="id",value_parser=lifecycle::parse_label)]
+        label: Option<String>,
         #[arg(long, required = true)]
         yes: bool,
     },
@@ -474,18 +496,41 @@ async fn main() -> Result<ExitCode> {
                 );
             }
         }
-        Command::Stop { id, force } => {
-            let result = client
-                .stop_sandbox(
-                    &id,
-                    &StopRequest {
-                        force: force.then_some(true),
-                    },
-                )
-                .await?;
-            status(&result.id, &result.status);
+        Command::Stop {
+            id,
+            force,
+            exact,
+            status: stop,
+            ..
+        } => {
+            let result: serde_json::Value = if let Some(stop) = stop {
+                client
+                    .get_json(&["sandboxes", &id, "stops", &stop], &())
+                    .await?
+            } else {
+                let mut body = json!({});
+                if force {
+                    body["force"] = json!(true);
+                }
+                if exact {
+                    body["exact"] = json!(true);
+                }
+                client.post_json(&["sandboxes", &id, "stop"], &body).await?
+            };
+            if cli.json {
+                println!("{result}");
+            } else {
+                println!("{result:#}");
+            }
         }
-        Command::Resume { id, options, wait } => {
+        Command::Resume {
+            id,
+            options,
+            wait,
+            keep_files,
+            beta_resume_memory_snapshot,
+            ..
+        } => {
             let request = ResumeRequest {
                 ttl_seconds: options.auto_stop(),
                 env: options.variables()?,
@@ -494,7 +539,16 @@ async fn main() -> Result<ExitCode> {
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
             };
-            let result = client.resume_sandbox(&id, &request).await?;
+            let mut body = serde_json::to_value(request)?;
+            if keep_files {
+                body["keepFiles"] = json!(true);
+            }
+            if beta_resume_memory_snapshot {
+                body["memorySnapshot"] = json!(true);
+            }
+            let result: boat_sdk::sandbox::responses::SandboxActionResponse = client
+                .post_json(&["sandboxes", &id, "resume"], &body)
+                .await?;
             if wait {
                 show(&run::ready(&client, &result.id, None).await?, cli.json);
             } else {
@@ -503,6 +557,8 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Fork {
             id,
+            keep_files,
+            no_snapshots,
             network,
             options,
             labels,
@@ -519,24 +575,36 @@ async fn main() -> Result<ExitCode> {
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
             };
-            let result: boat_sdk::sandbox::responses::SandboxActionResponse = client
-                .post_json(&["sandboxes", &id, "fork"], &network.apply(request)?)
-                .await?;
+            let mut body = network.apply(request)?;
+            if keep_files {
+                body["keepFiles"] = json!(true);
+            }
+            if no_snapshots {
+                body["snapshots"] = json!(false);
+            }
+            let result: boat_sdk::sandbox::responses::SandboxActionResponse =
+                client.post_json(&["sandboxes", &id, "fork"], &body).await?;
             if wait {
                 show(&run::ready(&client, &result.id, None).await?, cli.json);
             } else {
                 status(&result.id, &result.status);
             }
         }
-        Command::Delete { id, .. } => {
-            let op = client.delete_sandbox(&id).await?.operation;
-            if cli.json {
-                println!(
-                    "{}",
-                    json!({"id":id,"operationId":op.id,"status":op.status})
-                );
-            } else {
-                println!("{id}  {}  deletion: {}", op.status, op.id);
+        Command::Delete { id, label, .. } => {
+            let ids = match label {
+                Some(label) => lifecycle::matching(&client, label).await?,
+                None => id.into_iter().collect(),
+            };
+            for id in ids {
+                let op = client.delete_sandbox(&id).await?.operation;
+                if cli.json {
+                    println!(
+                        "{}",
+                        json!({"id":id,"operationId":op.id,"status":op.status})
+                    );
+                } else {
+                    println!("{id}  {}  deletion: {}", op.status, op.id);
+                }
             }
         }
         Command::Exec(exec) => return exec.run(&client, cli.json).await,
@@ -597,7 +665,11 @@ async fn main() -> Result<ExitCode> {
         } => {
             push::run(&client, &id, dir, to, connection, cli.json).await?;
         }
-        Command::Env(command) => command.run(&client, cli.org.as_deref(), cli.json).await?,
+        Command::Env(command) => {
+            command
+                .run(&client, &api, cli.org.as_deref(), cli.json)
+                .await?
+        }
         Command::Files(command) => command.run(&client, cli.json).await?,
         Command::Snapshots(list) => list.run(&client, cli.json).await?,
         Command::Snapshot(snapshot) => snapshot.run(&client, &api, cli.json).await?,

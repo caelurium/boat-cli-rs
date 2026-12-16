@@ -11,6 +11,8 @@ use tokio::time::{sleep, timeout};
 
 #[derive(Args)]
 pub struct Run {
+    #[arg(long, conflicts_with = "org")]
+    personal: bool,
     #[command(flatten)]
     options: Provision,
     /// Start from a named snapshot or share code.
@@ -75,6 +77,7 @@ impl Run {
 
     pub async fn run(self, client: &Client, json: bool) -> Result<ExitCode> {
         let request = CreateSandboxRequest {
+            org: self.personal.then(|| "personal".into()),
             from: self.from,
             ttl_seconds: self.options.auto_stop(),
             env: self.options.variables()?,

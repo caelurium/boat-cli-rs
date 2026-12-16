@@ -315,6 +315,11 @@ to replace an existing destination. `rm -r` removes a directory and its contents
 
 ## Environments
 
+Use `env new NAME --safe-for-third-parties true` to withhold credentials.
+`env set NAME --network deny` changes the default network policy.
+`env access NAME --org TEAM` shows member access; `--only alice@example.org`
+replaces the allowlist.
+
 Use `boatr env` to configure named environments. If you signed in before
 environment support was added, run `boatr login` again to grant
 `environment.read` and `environment.write`. Boat also grants access to
@@ -406,6 +411,13 @@ targets. `snapshot delete --all ID --yes` permanently deletes all ordinary
 snapshots of one sandbox.
 
 ## Sandbox lifecycle
+
+`stop ID --exact` and `snapshot ID NAME --exact` compare all files with
+disk. Check a previous stop with `stop ID --status STOP_ID`. When restoring
+with `--no-env`, `--keep-files` retains environment files. Use `fork
+ID --no-snapshots` to disable snapshots on the copy. `delete --label
+KEY=VALUE --yes` deletes every matching sandbox; inspect `list --label
+KEY=VALUE` first.
 
 ```sh
 boatr new --name dev --ttl 3600 --label project=api

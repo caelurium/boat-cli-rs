@@ -14,7 +14,17 @@ pub enum Env {
     /// Show settings, repositories and secret names without values.
     Info { name: String },
     /// Create an empty environment.
-    New { name: String },
+    New {
+        name: String,
+        #[arg(long)]
+        safe_for_third_parties: Option<bool>,
+    },
+    /// Show or update organization member access.
+    Access {
+        name: String,
+        #[command(flatten)]
+        access: crate::ai::Access,
+    },
     /// Rename an environment.
     Rename { name: String, new_name: String },
     /// Set the default for new sandboxes.
@@ -28,6 +38,8 @@ pub enum Env {
     /// Change what new sandboxes receive.
     Set {
         name: String,
+        #[command(flatten)]
+        network: Box<crate::network::Policy>,
         #[command(flatten)]
         settings: Settings,
     },
@@ -73,7 +85,7 @@ pub enum Env {
 }
 
 #[derive(Args)]
-#[group(required = true, multiple = true)]
+#[group(multiple = true)]
 pub struct Settings {
     /// Withhold repositories, secrets and credentials regardless of other flags.
     #[arg(long)]
@@ -120,21 +132,38 @@ impl Env {
         }
     }
 
-    pub async fn run(self, client: &Client, org: Option<&str>, json: bool) -> Result<()> {
+    pub async fn run(
+        self,
+        client: &Client,
+        api: &crate::auth::Api<'_>,
+        org: Option<&str>,
+        json: bool,
+    ) -> Result<()> {
         let name = match &self {
             Self::List => {
                 let result = client.environments(org).await?;
                 output::list(&result.environments, json);
                 return Ok(());
             }
-            Self::New { name } => {
-                let request = CreateSandboxEnvironmentRequest { name: name.clone() };
-                let result = client.create_environment(org, &request).await?;
-                ensure!(result.ok != Some(false), "environment creation failed");
+            Self::New {
+                name,
+                safe_for_third_parties,
+            } => {
+                let mut body = json!({"name":name});
+                if let Some(safe) = safe_for_third_parties {
+                    body["safeForThirdParties"] = json!(safe);
+                }
+                crate::auth::send(
+                    api.request(reqwest::Method::POST, &["environments"])?
+                        .query(&[("org", org)]),
+                    Some(body),
+                )
+                .await?;
                 output::changed(name, None, json);
                 return Ok(());
             }
             Self::Info { name }
+            | Self::Access { name, .. }
             | Self::Rename { name, .. }
             | Self::Default { name }
             | Self::Rm { name, .. }
@@ -172,8 +201,67 @@ impl Env {
                 };
                 return update(client, id, &name, body, json).await;
             }
-            Self::Set { settings, .. } => {
-                return update(client, id, &name, settings.into(), json).await;
+            Self::Access { access, .. } => {
+                ensure!(
+                    org.is_some_and(|o| o != "personal"),
+                    "specify an organization with --org"
+                );
+                if let Some(change) = access.change(env.access.as_ref())? {
+                    return update(
+                        client,
+                        id,
+                        &name,
+                        UpdateSandboxEnvironmentRequest {
+                            access: Some(change),
+                            ..Default::default()
+                        },
+                        json,
+                    )
+                    .await;
+                }
+                let current = env.access.context("access settings unavailable")?;
+                println!(
+                    "{}",
+                    json!({"restricted":current.restricted,"members":current.members})
+                );
+                return Ok(());
+            }
+            Self::Set {
+                settings, network, ..
+            } => {
+                let mut body = network.apply(UpdateSandboxEnvironmentRequest::from(settings))?;
+                ensure!(body != json!({}), "provide at least one setting");
+                if !body["network"].is_null() {
+                    let policy = &mut body["network"];
+                    ensure!(
+                        policy["mode"] != "environment",
+                        "choose open, deny or allow for environment defaults"
+                    );
+                    if !policy["mode"].is_null() && policy["allow"].is_null() {
+                        policy["allow"] = json!([]);
+                    }
+                    let result = crate::auth::send(
+                        api.request(reqwest::Method::PUT, &["environments", id])?
+                            .query(&[("include", "inboundAllow,httpsAllow")]),
+                        Some(body.clone()),
+                    )
+                    .await?;
+                    let saved = &result["environment"]["network"];
+                    for (key, expected) in body["network"].as_object().unwrap() {
+                        ensure!(
+                            saved[key] == *expected,
+                            "server did not confirm environment network setting {key}"
+                        );
+                    }
+                } else {
+                    crate::auth::send(
+                        api.request(reqwest::Method::PUT, &["environments", id])?,
+                        Some(body),
+                    )
+                    .await?;
+                }
+                output::changed(&name, None, json);
+                return Ok(());
             }
             Self::Rm { .. } => {
                 ensure!(
