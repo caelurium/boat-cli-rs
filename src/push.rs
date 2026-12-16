@@ -96,6 +96,25 @@ pub async fn run(
     connection: Connection,
     json: bool,
 ) -> Result<()> {
+    let (destination, entries) = upload(client, id, dir, to, connection).await?;
+    if json {
+        println!(
+            "{}",
+            json!({"id":id,"destination":destination,"entries":entries})
+        );
+    } else {
+        println!("Pushed {entries} entries to {id}:{destination}");
+    }
+    Ok(())
+}
+
+pub async fn upload(
+    client: &Client,
+    id: &str,
+    dir: PathBuf,
+    to: Option<String>,
+    connection: Connection,
+) -> Result<(String, usize)> {
     let root = dir
         .canonicalize()
         .with_context(|| format!("open {}", dir.display()))?;
@@ -124,13 +143,5 @@ pub async fn run(
     let status = child.wait().context("wait for OpenSSH")?;
     result.context("stream directory to sandbox")?;
     ensure!(status.success(), "remote extraction failed ({status})");
-    if json {
-        println!(
-            "{}",
-            json!({"id":id,"destination":destination,"entries":paths.len()})
-        );
-    } else {
-        println!("Pushed {} entries to {id}:{destination}", paths.len());
-    }
-    Ok(())
+    Ok((destination, paths.len()))
 }
