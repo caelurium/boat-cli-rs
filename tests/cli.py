@@ -151,6 +151,31 @@ class CLI(unittest.TestCase):
         return subprocess.run(["target/debug/boatr", *args], env=self.env, timeout=timeout,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
+    def test_oauth_session(self):
+        config = Path(self.env["HOME"]) / "config"
+        self.env["XDG_CONFIG_HOME"] = str(config)
+        path = config / "boatr" / "session.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(dict(access_token="access-value", refresh_token="refresh-value",
+                                        scopes=["sandbox.read"], expires_at=4102444800)))
+        path.chmod(0o600)
+        self.assertEqual(json.loads(self.cli("status", "--json").stdout)["method"], "api_key")
+        self.assertEqual(self.cli("list").returncode, 0)
+        del self.env["BOAT_API_KEY"]
+        result = self.cli("list")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("custom API URLs", result.stderr)
+        del self.env["BOAT_API_URL"]
+        result = self.cli("status", "--json")
+        self.assertEqual(json.loads(result.stdout), {"method": "oauth", "scopes": ["sandbox.read"]})
+        result = self.cli("ssh", "demo")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("lacks ssh", result.stderr)
+        self.assertNotIn("access-value", result.stderr)
+        self.assertNotIn("refresh-value", result.stderr)
+        path.chmod(0o644)
+        self.assertIn("private session", self.cli("status").stderr)
+
     def test_exec(self):
         result = self.cli("exec", "demo", "printf", "%s", "two words")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (42, "out", "err"))
