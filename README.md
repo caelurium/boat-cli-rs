@@ -36,6 +36,7 @@ or separate arguments to preserve spaces and special characters.
 
 ```sh
 boatr prompt ID --new --provider codex 'Explain the failing tests'
+boatr prompt ID --attach report.pdf --image screenshot.png 'Compare the results'
 boatr conversations ID
 boatr prompt ID --resume CONVERSATION_ID 'Fix the first failure'
 boatr events ID --convo CONVERSATION_ID --follow
@@ -46,6 +47,8 @@ boatr interrupt ID --convo CONVERSATION_ID
 `prompt` uses your Agents dashboard defaults unless you specify `--provider`
 or `--model`. Without `--new` or `--resume`, Boat continues the most recently
 active conversation. Use `-` as the message to read from stdin.
+Repeat `--attach` (alias `--image`) for local files up to 20 MiB combined.
+Use `--fast` or `--ultrafast` on supported models; higher rates may apply.
 
 By default, `prompt` polls for reply updates once a second, prints the
 reply to stdout and IDs to stderr, and exits nonzero if the turn fails or

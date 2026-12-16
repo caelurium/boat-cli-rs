@@ -373,6 +373,21 @@ class CLI(unittest.TestCase):
         self.assertEqual(self.api.query, dict(sort=["asc"], conversation=["c1"], type=["response"],
                                              cursor=["next"]))
 
+    def test_attachments(self):
+        doc = Path(self.env["HOME"]) / "note.txt"
+        doc.write_text("test")
+        image = doc.with_suffix(".png")
+        image.write_bytes(b"\x89PNG\x00\xff")
+        result = self.cli("prompt", "demo", "--detach", "--ultrafast", "--attach", doc,
+                          "--image", image, "compare")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, dict(prompt="compare", speed="ultrafast", attachments=[
+            dict(filename="note.txt", mimeType="text/plain", base64Data="dGVzdA=="),
+            dict(filename="note.png", mimeType="image/png", base64Data="iVBORwD/")]))
+        self.assertNotEqual(self.cli("prompt", "demo", "--attach", doc.parent, "test").returncode, 0)
+        self.assertEqual(self.cli("prompt", "demo", "--fast", "--ultrafast", "test").returncode, 2)
+        self.assertEqual(self.api.prompts, 1)
+
     def test_prompt_failure(self):
         self.api.outcome = "failed"
         result = self.cli("prompt", "demo", "test", "--json")
