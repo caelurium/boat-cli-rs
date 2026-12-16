@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.0](https://github.com/caelurium/boat-cli-rs/compare/v0.6.0...v0.7.0) (2026-12-16)
+
+
+### Features
+
+* **context:** select a default sandbox and resolve current and self ([#21](https://github.com/caelurium/boat-cli-rs/issues/21)) ([b82b582](https://github.com/caelurium/boat-cli-rs/commit/b82b5820a270c085902b683449ba36f57fb42099))
+* **run:** execute one-off sandbox jobs with cleanup ([#23](https://github.com/caelurium/boat-cli-rs/issues/23)) ([0b8af42](https://github.com/caelurium/boat-cli-rs/commit/0b8af4218911d405c51bd5557819913cf5894ed6))
+* **sandbox:** expand provisioning and recover unreachable machines ([#24](https://github.com/caelurium/boat-cli-rs/issues/24)) ([e4eccfa](https://github.com/caelurium/boat-cli-rs/commit/e4eccfaa51e9afede8ab2dacafdadab7d380e70a))
+
 ## [0.6.0](https://github.com/caelurium/boat-cli-rs/compare/v0.5.0...v0.6.0) (2026-12-16)
 
 
