@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/caelurium/boat-cli-rs/compare/v0.4.0...v0.5.0) (2026-12-16)
+
+
+### Features
+
+* **exec:** stream output and manage detached jobs and command history ([#14](https://github.com/caelurium/boat-cli-rs/issues/14)) ([2e910bd](https://github.com/caelurium/boat-cli-rs/commit/2e910bd8d9e351635f2fe0756e10ab169403b631))
+* **sandbox:** add lifecycle updates, list filters and usage reporting ([#17](https://github.com/caelurium/boat-cli-rs/issues/17)) ([52c4c84](https://github.com/caelurium/boat-cli-rs/commit/52c4c84f4ea25e2d322f289ad2d56c449a08cc49))
+
 ## [0.4.0](https://github.com/caelurium/boat-cli-rs/compare/v0.3.0...v0.4.0) (2026-12-16)
 
 
