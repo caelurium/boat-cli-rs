@@ -240,7 +240,18 @@ boatr fork ID
 boatr delete ID --yes
 ```
 
-These commands report the requested operation without waiting for it to finish.
+Use `--wait` on `new`, `fork` or `resume` to wait for readiness. Otherwise
+these commands report the requested operation without waiting. `--fail-fast`
+requires immediate capacity. Pass `-e KEY=VALUE` to override variables.
+
+```sh
+boatr new --file config=./config --setup-file setup.sh --host 3000 --wait
+boatr new --count 3 --no-monitoring --no-snapshots
+boatr recover ID
+```
+
+`recover` starts recovery of an unreachable sandbox. If its machine is
+gone, Boat restores the last snapshot and later writes may be lost.
 Use `boatr info ID` to check state. Deletion permanently removes the sandbox and snapshots.
 
 `extend` sets the **remaining** lifetime from now. Use `--hours` for whole

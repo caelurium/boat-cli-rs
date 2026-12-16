@@ -5,6 +5,7 @@ mod environments;
 mod files;
 mod lifecycle;
 mod processes;
+mod provision;
 mod push;
 mod run;
 mod snapshots;
@@ -17,9 +18,7 @@ use boat_sdk::{
     Client,
     sandbox::{
         AutoStop, MachineSize, UsageWindow,
-        requests::{
-            CreateSandboxRequest, ForkRequest, ResumeRequest, StopRequest, UpdateSandboxRequest,
-        },
+        requests::{ForkRequest, ResumeRequest, StopRequest, UpdateSandboxRequest},
         resources::Sandbox,
     },
 };
@@ -103,16 +102,9 @@ enum Command {
     /// Show sandbox details.
     Info { id: String },
     /// Start provisioning a sandbox.
-    New {
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long)]
-        from: Option<String>,
-        #[command(flatten)]
-        labels: lifecycle::Labels,
-        #[command(flatten)]
-        options: Provision,
-    },
+    New(Box<provision::New>),
+    /// Recover an unreachable sandbox, potentially from its last snapshot.
+    Recover { id: String },
     /// Request a stop and snapshot.
     Stop {
         id: String,
@@ -123,12 +115,18 @@ enum Command {
     /// Restore a stopped sandbox.
     Resume {
         id: String,
+        #[arg(long)]
+        wait: bool,
         #[command(flatten)]
         options: Provision,
     },
     /// Create a sandbox from another sandbox's snapshot.
     Fork {
         id: String,
+        #[arg(long)]
+        wait: bool,
+        #[arg(long)]
+        no_monitoring: bool,
         #[command(flatten)]
         labels: lifecycle::Labels,
         #[command(flatten)]
@@ -204,6 +202,12 @@ enum Command {
 
 #[derive(Args)]
 struct Provision {
+    /// Only provision if a machine is immediately available.
+    #[arg(long)]
+    fail_fast: bool,
+    /// Override an environment variable. Repeat for several.
+    #[arg(short = 'e', long, value_name = "KEY=VALUE")]
+    env: Vec<String>,
     #[arg(long = "type", value_parser = parse_size)]
     size: Option<MachineSize>,
     /// Auto-stop after this many seconds.
@@ -342,26 +346,19 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Limits { all } => lifecycle::limits(&client, all, cli.json).await?,
         Command::Info { id } => show(&client.get_sandbox(&id).await?.sandbox, cli.json),
-        Command::New {
-            name,
-            from,
-            labels,
-            options,
-        } => {
-            let request = CreateSandboxRequest {
-                name,
-                from,
-                labels: labels.into_map()?,
-                ttl_seconds: options.auto_stop(),
-                machine_type: options.size,
-                environment: options.environment,
-                no_env: options.no_env.then_some(true),
-                ..Default::default()
-            };
-            show(
-                &client.create_sandbox(&request, None).await?.sandbox,
-                cli.json,
-            );
+        Command::New(new) => new.run(&client, cli.json).await?,
+        Command::Recover { id } => {
+            let response: Value = client
+                .post_json(&["sandboxes", &id, "recover"], &json!({}))
+                .await?;
+            if cli.json {
+                println!("{response}");
+            } else {
+                println!(
+                    "{id}  {}",
+                    response["message"].as_str().unwrap_or("recovering")
+                );
+            }
         }
         Command::Stop { id, force } => {
             let result = client
@@ -374,32 +371,45 @@ async fn main() -> Result<ExitCode> {
                 .await?;
             status(&result.id, &result.status);
         }
-        Command::Resume { id, options } => {
+        Command::Resume { id, options, wait } => {
             let request = ResumeRequest {
                 ttl_seconds: options.auto_stop(),
+                env: options.variables()?,
+                fail_fast: options.fail_fast.then_some(true),
                 machine_type: options.size,
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
-                ..Default::default()
             };
             let result = client.resume_sandbox(&id, &request).await?;
-            status(&result.id, &result.status);
+            if wait {
+                show(&run::ready(&client, &result.id, None).await?, cli.json);
+            } else {
+                status(&result.id, &result.status);
+            }
         }
         Command::Fork {
             id,
             options,
             labels,
+            wait,
+            no_monitoring,
         } => {
             let request = ForkRequest {
                 labels: labels.into_map()?,
                 ttl_seconds: options.auto_stop(),
+                env: options.variables()?,
+                fail_fast: options.fail_fast.then_some(true),
+                monitoring: no_monitoring.then_some(false),
                 machine_type: options.size,
                 environment: options.environment,
                 no_env: options.no_env.then_some(true),
-                ..Default::default()
             };
             let result = client.fork_sandbox(&id, &request, None).await?;
-            status(&result.id, &result.status);
+            if wait {
+                show(&run::ready(&client, &result.id, None).await?, cli.json);
+            } else {
+                status(&result.id, &result.status);
+            }
         }
         Command::Delete { id, .. } => {
             let op = client.delete_sandbox(&id).await?.operation;

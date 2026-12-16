@@ -90,7 +90,9 @@ pub fn parse() -> Cli {
                 configure(sub, false);
             }
             "info" | "ps" | "history" | "desktop" | "browser" | "ssh" | "extend" | "usage"
-            | "resume" | "stop" | "fork" | "conversations" | "events" => configure(sub, true),
+            | "resume" | "stop" | "fork" | "recover" | "conversations" | "events" => {
+                configure(sub, true)
+            }
             "rename" | "delete" | "forward" | "push" | "host" | "exec" | "snapshots" | "prompt"
             | "steer" | "interrupt" | "prompt-status" => configure(sub, false),
             _ => {}

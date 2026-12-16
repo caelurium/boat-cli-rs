@@ -156,7 +156,8 @@ pub async fn config(command: &Command, url: Option<&str>) -> Result<Config> {
         Command::List(_) | Command::Info { .. } | Command::Usage { .. } => "sandbox.read",
         Command::Rename { .. } | Command::Extend { .. } => "sandbox.update",
         Command::Limits { .. } => "account.read",
-        Command::New { .. } => "sandbox.create",
+        Command::New(_) => "sandbox.create",
+        Command::Recover { .. } => "sandbox.update",
         Command::Run(job) => {
             job.check_scopes(&session.scopes)?;
             "sandbox.create"

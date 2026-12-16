@@ -71,6 +71,8 @@ class Boat(BaseHTTPRequestHandler):
             self.respond(type="sandbox.created", status="ready", sandbox=dict(
                 id="demo", name="demo", state=getattr(self.server, "state", "ready"),
                 desktopAvailable=False, snapshotAvailable=False))
+        elif self.path == "/sandboxes/demo/recover":
+            self.respond(type="sandbox.recovering", status="recovering", message="Restarting agent")
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
         elif self.path == "/saved-snapshots":
@@ -131,6 +133,10 @@ class Boat(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if url.path == "/sandboxes/copy":
+            self.respond(type="info",sandbox=dict(id="copy", name="copy", state="ready",
+                         desktopAvailable=False, snapshotAvailable=False))
+            return
         if url.path == "/limits":
             self.respond(type="limits", planName="Team", activeSandboxes=2,
                          maxActiveSandboxes=2, billingStatus="active", canStart=False,
@@ -395,6 +401,20 @@ class CLI(unittest.TestCase):
         self.assertNotIn("refresh-value", result.stderr)
         path.chmod(0o644)
         self.assertIn("private session", self.cli("status").stderr)
+
+    def test_provision(self):
+        path = Path(self.env["HOME"]) / "setup"
+        path.write_text("echo ok")
+        result = self.cli("new", "--file", f"hello={path}", "--setup-file", path, "--host", "8000:public",
+                          "--no-monitoring", "--no-snapshots", "--wait", "-e", "TEST=a=b")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.creation, dict(files=[dict(path="hello", content="echo ok")],
+                         setupScript="echo ok", hostedPorts=[dict(port=8000, public=True)],
+                         monitoring=False, snapshots=False, env=dict(TEST="a=b")))
+        result = self.cli("fork", "demo", "--wait", "--fail-fast", "--json")
+        self.assertEqual(json.loads(result.stdout)["state"], "ready")
+        self.assertEqual(self.api.body, dict(failFast=True))
+        self.assertIn("Restarting agent", self.cli("recover", "demo").stdout)
 
     def test_run(self):
         result = self.cli("run", "--from", "dev", "--", "job")
