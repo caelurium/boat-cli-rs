@@ -93,6 +93,8 @@ class Boat(BaseHTTPRequestHandler):
             self.respond(message="updated", restartRequired=self.path.endswith("/share"))
         elif self.path == "/sandboxes/demo/recover":
             self.respond(type="sandbox.recovering", status="recovering", message="Restarting agent")
+        elif self.path in ("/sandboxes/demo/resume", "/sandboxes/demo/stop"):
+            self.respond(type="action", id="demo", status="pending")
         elif self.path == "/sandboxes/demo/fork":
             self.respond(type="fork", id="copy", status="starting")
         elif self.path == "/saved-snapshots":
@@ -126,6 +128,10 @@ class Boat(BaseHTTPRequestHandler):
             snapshotAvailable=False))
 
     def do_PUT(self):
+        if self.path.startswith("/environments/env1?include="):
+            self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.respond(success=True, environment=dict(network=self.server.body["network"]))
+            return
         if urlsplit(self.path).path == "/sandboxes/demo/network":
             self.server.auth = self.headers.get("Authorization"), self.headers.get("X-Boat-Org")
             self.server.policy = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -546,6 +552,20 @@ class CLI(AccountTests, unittest.TestCase):
         result = self.cli("new", "--network", "allow", "--allow", "example.org")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.api.creation, {"network": dict(mode="allow", allow=["example.org"])})
+
+    def test_restore_options(self):
+        self.assertEqual(self.cli("new", "--keep-files").returncode, 2)
+        self.assertEqual(self.cli("fork", "demo", "--no-env", "--keep-files", "--no-snapshots").returncode, 0)
+        self.assertEqual(self.api.body, dict(noEnv=True, keepFiles=True, snapshots=False))
+        self.assertEqual(self.cli("resume", "demo", "--beta-resume-memory-snapshot", "--no-wait").returncode, 0)
+        self.assertEqual(self.api.body, dict(memorySnapshot=True))
+        self.assertEqual(self.cli("stop", "demo", "--exact", "-y").returncode, 0)
+        self.assertEqual(self.api.body, dict(exact=True))
+        self.assertEqual(self.cli("snapshot", "bx_demo", "dev", "--exact").returncode, 0)
+        self.assertTrue(self.api.body["exact"])
+        result = self.cli("env", "set", "dev", "--network", "deny", "--github", "false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.api.body, dict(network=dict(mode="deny", allow=[]), passGithub=False))
 
     def test_provision(self):
         path = Path(self.env["HOME"]) / "setup"

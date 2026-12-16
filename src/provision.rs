@@ -22,6 +22,8 @@ impl Provision {
 
 #[derive(Args)]
 pub struct New {
+    #[arg(long,requires_all=["no_env","from"])]
+    keep_files: bool,
     #[arg(long)]
     name: Option<String>,
     #[arg(long)]
@@ -121,9 +123,12 @@ impl New {
             hosted_ports: ports(self.host)?,
             ..Default::default()
         };
-        let result: boat_sdk::sandbox::responses::CreateSandboxResponse = client
-            .post_json(&["sandboxes"], &self.network.apply(request)?)
-            .await?;
+        let mut body = self.network.apply(request)?;
+        if self.keep_files {
+            body["keepFiles"] = json!(true);
+        }
+        let result: boat_sdk::sandbox::responses::CreateSandboxResponse =
+            client.post_json(&["sandboxes"], &body).await?;
         if let Some(rows) = result.sandboxes {
             if json {
                 println!("{}", json!(rows.iter().map(summary).collect::<Vec<_>>()));

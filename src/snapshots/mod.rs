@@ -90,6 +90,9 @@ impl List {
     override_usage = "boatr snapshot [OPTIONS] <ID> <NAME>\n       boatr snapshot [OPTIONS] <COMMAND>"
 )]
 pub struct Snapshot {
+    /// Compare all files with disk before saving.
+    #[arg(long)]
+    exact: bool,
     /// Sandbox to save.
     #[arg(required = true)]
     id: Option<String>,
@@ -189,7 +192,7 @@ impl Snapshot {
 
     pub async fn run(self, client: &Client, api: &crate::auth::Api<'_>, json: bool) -> Result<()> {
         ensure!(
-            self.action.is_none() || self.id.is_none(),
+            self.action.is_none() || (self.id.is_none() && !self.exact),
             "provide either ID NAME or a snapshot subcommand"
         );
         match self.action {
@@ -203,7 +206,12 @@ impl Snapshot {
                     sandbox_id: self.id.context("missing sandbox ID")?,
                     name: self.name.context("missing snapshot name")?,
                 };
-                let result = client.save_snapshot(&request).await?;
+                let mut body = serde_json::to_value(request)?;
+                if self.exact {
+                    body["exact"] = json!(true);
+                }
+                let result: boat_sdk::snapshots::models::SavedSnapshotSavingResponse =
+                    client.post_json(&["saved-snapshots"], &body).await?;
                 print_saved(&result.snapshot, json);
             }
             Some(Action::Saved { name: Some(name) }) => {

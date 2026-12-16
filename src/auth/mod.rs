@@ -275,6 +275,9 @@ pub async fn config<'a>(
             job.check_scopes(&session.scopes)?;
             "sandbox.create"
         }
+        Command::Stop {
+            status: Some(_), ..
+        } => "sandbox.read",
         Command::Stop { .. } => "sandbox.stop",
         Command::Resume { .. } => "sandbox.resume",
         Command::Fork { .. } => "sandbox.fork",

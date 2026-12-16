@@ -38,11 +38,43 @@ pub struct Labels {
     values: Vec<String>,
 }
 
-fn parse_label(value: &str) -> Result<String, String> {
+pub fn parse_label(value: &str) -> Result<String, String> {
     match value.split_once('=') {
         Some((key, _)) if !key.trim().is_empty() => Ok(value.to_owned()),
         _ => Err("expected KEY=VALUE".into()),
     }
+}
+
+pub async fn matching(client: &Client, label: String) -> Result<Vec<String>> {
+    let (key, value) = label.split_once('=').context("expected KEY=VALUE")?;
+    let mut query = SandboxListQuery {
+        labels: vec![label.clone()],
+        limit: Some(200),
+        ..Default::default()
+    };
+    let mut seen = HashSet::new();
+    let mut ids = Vec::new();
+    loop {
+        let page = client.list_sandboxes(&query).await?;
+        for sandbox in page.sandboxes {
+            ensure!(
+                sandbox
+                    .labels
+                    .as_ref()
+                    .and_then(|labels| labels.get(key))
+                    .is_some_and(|v| v == value),
+                "server returned a non-matching sandbox; refusing bulk deletion"
+            );
+            ids.push(sandbox.id);
+        }
+        let Some(info) = page.page_info.filter(|p| p.has_more) else {
+            break;
+        };
+        let cursor = info.next_cursor.context("missing next page cursor")?;
+        ensure!(seen.insert(cursor.clone()), "repeated page cursor");
+        query.cursor = Some(cursor);
+    }
+    Ok(ids)
 }
 
 impl Labels {
