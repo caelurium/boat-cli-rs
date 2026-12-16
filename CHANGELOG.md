@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/caelurium/boat-cli-rs/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* **env:** manage sandbox environments, secrets and repositories ([#12](https://github.com/caelurium/boat-cli-rs/issues/12)) ([7847f81](https://github.com/caelurium/boat-cli-rs/commit/7847f8190a4b0073cb632fb29643c667f93317c6))
+
 ## [0.3.0](https://github.com/caelurium/boat-cli-rs/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
