@@ -160,6 +160,21 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## API keys
+
+```sh
+boatr api-key list
+boatr api-key create worker --ttl 7d --actions exec,file.read --sandbox ID
+boatr api-key usage KEY_ID --verbose
+boatr api-key rotate KEY_ID
+boatr api-key revoke KEY_ID
+```
+
+Use `--preset read-only` or `--preset ci` instead of individual actions.
+Creating, rotating and revoking require an administrator `BOAT_API_KEY`.
+Creation and rotation print the new secret once on stdout, or in the
+`secret` field with `--json`. Lists show metadata only.
+
 ## Network policies
 
 ```sh
