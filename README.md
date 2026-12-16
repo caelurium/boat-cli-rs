@@ -160,6 +160,20 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## GitHub Actions
+
+```sh
+boatr ci connect --account my-org
+boatr ci repos
+boatr ci --repo my-org/project --state failed
+boatr ci logs JOB_ID -f
+boatr ci public my-org
+```
+
+`ci connect` returns the GitHub installation link. `ci public ACCOUNT`
+reads the current setting. Add `on --users alice,bob` to restrict public
+jobs to those users or `off` to disable them. Changes require an admin key.
+
 ## OAuth applications
 
 ```sh

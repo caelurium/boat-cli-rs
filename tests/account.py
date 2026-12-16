@@ -18,6 +18,23 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class AccountTests:
+    def test_ci(self):
+        self.fixture({
+            ("GET", "/ci?state=active&limit=2&repo=org%2Fdemo"): dict(jobs=[dict(id="j1")]),
+            ("GET", "/ci/jobs/j1/logs"): dict(logs="passed\n", done=True),
+            ("POST", "/ci/public"): dict(success=True),
+        })
+        result = self.cli("ci", "--repo", "org/demo", "--state", "active", "--limit", "2", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["jobs"][0]["id"], "j1")
+        self.assertEqual(self.cli("ci", "logs", "j1", "-f").stdout, "passed\n")
+        self.assertEqual(self.cli("ci", "public", "org").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], dict(account="org", dryRun=True))
+        self.assertNotEqual(self.cli("ci", "public", "org", "on", "--users", " ").returncode, 0)
+        self.assertEqual(len(self.api.requests), 3)
+        self.assertEqual(self.cli("ci", "public", "org", "on", "--users", "alice").returncode, 0)
+        self.assertEqual(self.api.requests[-1][2], dict(account="org", allow=True, users="alice"))
+
     def test_apps(self):
         self.fixture({
             ("GET", "/oauth/apps"): dict(apps=[dict(clientId="a", name="dev", clientSecret="redact"),

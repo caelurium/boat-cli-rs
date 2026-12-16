@@ -5,6 +5,7 @@ mod api_keys;
 mod apps;
 mod auth;
 mod billing;
+mod ci;
 mod context;
 mod environments;
 mod files;
@@ -75,6 +76,8 @@ enum Command {
     /// Manage OAuth applications and connected products.
     #[command(subcommand)]
     App(apps::App),
+    /// Inspect GitHub Actions jobs and configure Boat runners.
+    Ci(ci::Ci),
     /// Show or configure OpenTelemetry export.
     Telemetry {
         #[command(subcommand)]
@@ -420,6 +423,7 @@ async fn main() -> Result<ExitCode> {
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
         Command::Webhook(action) => action.run(&api, cli.json).await?,
         Command::App(action) => action.run(&api, cli.json).await?,
+        Command::Ci(ci) => ci.run(&client, &api, cli.org.as_deref(), cli.json).await?,
         Command::Telemetry { action } => integrations::telemetry(action, &api, cli.json).await?,
         Command::Billing { action, all } => {
             billing::run(
