@@ -1,5 +1,6 @@
 mod files;
 mod push;
+mod snapshots;
 mod ssh;
 
 use std::{env, io, process::ExitCode};
@@ -135,6 +136,10 @@ enum Command {
     /// Manage files through the Boat API without SSH.
     #[command(subcommand)]
     Files(files::Files),
+    /// List filesystem snapshots across all sandboxes or for one sandbox.
+    Snapshots(snapshots::List),
+    /// Save a named snapshot or manage existing snapshots.
+    Snapshot(snapshots::Snapshot),
     /// Generate a shell completion script.
     Completions { shell: Shell },
 }
@@ -412,6 +417,8 @@ async fn main() -> Result<ExitCode> {
             push::run(&client, &id, dir, to, connection, cli.json).await?;
         }
         Command::Files(command) => command.run(&client, cli.json).await?,
+        Command::Snapshots(list) => list.run(&client, cli.json).await?,
+        Command::Snapshot(snapshot) => snapshot.run(&client, cli.json).await?,
         Command::Completions { .. } => unreachable!(),
     }
     Ok(ExitCode::SUCCESS)
