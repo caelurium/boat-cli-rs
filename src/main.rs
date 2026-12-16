@@ -2,6 +2,7 @@ mod access;
 mod agents;
 mod ai;
 mod api_keys;
+mod apps;
 mod auth;
 mod billing;
 mod context;
@@ -71,6 +72,9 @@ enum Command {
     /// Register and manage sandbox lifecycle webhooks.
     #[command(subcommand)]
     Webhook(integrations::Webhook),
+    /// Manage OAuth applications and connected products.
+    #[command(subcommand)]
+    App(apps::App),
     /// Show or configure OpenTelemetry export.
     Telemetry {
         #[command(subcommand)]
@@ -415,6 +419,7 @@ async fn main() -> Result<ExitCode> {
         Command::New(new) => new.run(&client, cli.json).await?,
         Command::Network(action) => action.run(&client, &api, cli.json).await?,
         Command::Webhook(action) => action.run(&api, cli.json).await?,
+        Command::App(action) => action.run(&api, cli.json).await?,
         Command::Telemetry { action } => integrations::telemetry(action, &api, cli.json).await?,
         Command::Billing { action, all } => {
             billing::run(

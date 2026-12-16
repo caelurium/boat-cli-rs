@@ -160,6 +160,19 @@ Private links contain access tokens. Keep them out of shared logs.
 For existing OAuth sessions, run `boatr login` again to grant `host`
 for ports and `desktop` for desktop and browser sessions.
 
+## OAuth applications
+
+```sh
+boatr app list
+boatr app create demo --no-secret --redirect-uri http://localhost:4321/callback
+boatr app update CLIENT_ID --website https://example.org
+```
+
+Use an administrator API key. `app disconnect` removes a connected
+product's access. `app secret` rotates a confidential app's secret; save
+the returned value immediately. `app delete CLIENT_ID --yes` removes an
+owned application for all users.
+
 ## Webhooks and telemetry
 
 ```sh
