@@ -18,48 +18,27 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
-  release:
+  version:
+    name: Conflux release PR
     needs: checks
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.verify.outputs.tag }}
-      commit: ${{ steps.verify.outputs.commit }}
-    steps:
-      - name: Check release credentials
-        env:
-          TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
-        run: |
-          if [[ -z "$TOKEN" ]]; then
-            echo "::error::Set the RELEASE_PLEASE_TOKEN repository secret to enable release PRs."
-            exit 1
-          fi
-      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
-        id: please
-        with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-      - name: Pin the release draft to the tested commit
-        id: verify
-        if: steps.please.outputs.release_created == 'true'
-        env:
-          TAG: ${{ steps.please.outputs.tag_name }}
-          COMMIT: ${{ steps.please.outputs.sha }}
-        run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$COMMIT" = "$GITHUB_SHA"
-          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ch55secake/conflux/.github/workflows/propose.yml@b78e35e27eca1f937d1faac5d29946ae53476430
+    with:
+      cargo: true
+    secrets:
+      token: ${{ secrets.CONFLUX_TOKEN || secrets.RELEASE_PLEASE_TOKEN }}
 
   package:
-    needs: release
-    if: needs.release.outputs.tag != ''
+    needs: version
+    if: needs.version.outputs.tag != ''
     permissions:
       contents: write
     uses: ./.github/workflows/package.yml
     with:
-      tag: ${{ needs.release.outputs.tag }}
-      commit: ${{ needs.release.outputs.commit }}
+      tag: ${{ needs.version.outputs.tag }}
+      commit: ${{ github.sha }}
 
   verify:
     if: github.event_name == 'workflow_dispatch'
@@ -68,7 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ch55secake/conflux@186b840c2b20c55af2e2f1f89441bd5905d24cf5
+      - uses: ch55secake/conflux@b78e35e27eca1f937d1faac5d29946ae53476430
         with:
           setup-only: 'true'
       - name: Verify published archives without rebuilding

@@ -70,9 +70,11 @@ jobs:
           pattern: boatr-*
           path: dist
           merge-multiple: true
-      - uses: ch55secake/conflux@186b840c2b20c55af2e2f1f89441bd5905d24cf5
+      - name: Publish with Conflux
+        uses: ch55secake/conflux@b78e35e27eca1f937d1faac5d29946ae53476430
         with:
           tag: ${{ inputs.tag }}
           commit: ${{ inputs.commit }}
+          changelog: 'true'
           create-tag: 'true'
           publish: 'true'
