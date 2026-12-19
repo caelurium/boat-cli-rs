@@ -2,10 +2,13 @@ name: Package
 
 on:
   pull_request:
-    paths: [".github/workflows/package.yml", ".github/workflows/release.yml"]
+    paths: [".github/workflows/package.yml", ".github/workflows/release.yml", "conflux.toml"]
   workflow_call:
     inputs:
       tag:
+        type: string
+        required: true
+      commit:
         type: string
         required: true
 
@@ -29,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag || github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -52,18 +55,24 @@ jobs:
           path: boatr_*.tar.gz
           if-no-files-found: error
 
-  upload:
+  publish:
     needs: build
     if: inputs.tag
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: boatr-*
+          path: dist
           merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" boatr_*.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: ch55secake/conflux@186b840c2b20c55af2e2f1f89441bd5905d24cf5
+        with:
+          tag: ${{ inputs.tag }}
+          commit: ${{ inputs.commit }}
+          create-tag: 'true'
+          publish: 'true'
