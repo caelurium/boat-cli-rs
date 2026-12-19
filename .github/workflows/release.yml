@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to repackage (vX.Y.Z)
+        description: Existing tag to verify (vX.Y.Z)
         required: true
         type: string
 
@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.verify.outputs.tag }}
+      commit: ${{ steps.verify.outputs.commit }}
     steps:
       - name: Check release credentials
         if: github.event_name == 'push'
@@ -41,15 +42,22 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      - name: Verify published release
+      - name: Resolve release draft or existing tag
         id: verify
         if: steps.please.outputs.release_created == 'true' || inputs.tag
         env:
           TAG: ${{ inputs.tag || steps.please.outputs.tag_name }}
+          COMMIT: ${{ steps.please.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            COMMIT=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          else
+            test "$COMMIT" = "$GITHUB_SHA"
+          fi
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   package:
@@ -60,3 +68,4 @@ jobs:
     uses: ./.github/workflows/package.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+      commit: ${{ needs.release.outputs.commit }}
