@@ -57,10 +57,11 @@ jobs:
 
   publish:
     needs: build
-    if: inputs.tag
+    if: inputs.tag && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -71,7 +72,9 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Publish with Conflux
-        uses: ch55secake/conflux@b78e35e27eca1f937d1faac5d29946ae53476430
+        uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
+        env:
+          CONFLUX_RESONANCE_PROJECT: boat-cli-rs
         with:
           tag: ${{ inputs.tag }}
           commit: ${{ inputs.commit }}
