@@ -24,7 +24,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: ch55secake/conflux/.github/workflows/propose.yml@b78e35e27eca1f937d1faac5d29946ae53476430
+    uses: ch55secake/conflux/.github/workflows/propose.yml@4126024ca79e6bde9128628c9603655a29005615
     with:
       cargo: true
     secrets:
@@ -35,6 +35,7 @@ jobs:
     if: needs.version.outputs.tag != ''
     permissions:
       contents: write
+      id-token: write
     uses: ./.github/workflows/package.yml
     with:
       tag: ${{ needs.version.outputs.tag }}
@@ -47,7 +48,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ch55secake/conflux@b78e35e27eca1f937d1faac5d29946ae53476430
+      - uses: ch55secake/conflux@4126024ca79e6bde9128628c9603655a29005615
         with:
           setup-only: 'true'
       - name: Verify published archives without rebuilding
